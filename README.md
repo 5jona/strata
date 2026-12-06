@@ -50,8 +50,8 @@ Without `mise`, invoke the underlying commands directly:
 
 ```sh
 node scripts/bump-version.mjs --check
-webui/node_modules/.bin/pochita-contracts-gen check contracts/*.contract.json
-webui/node_modules/.bin/pochita-contracts-gen validate-fixtures contracts/schemas/strata.schema.json contracts/fixtures
+webui/node_modules/.bin/gojona-contracts-gen check contracts/*.contract.json
+webui/node_modules/.bin/gojona-contracts-gen validate-fixtures contracts/schemas/strata.schema.json contracts/fixtures
 (cd daemon && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace)
 (cd tools/strata-debug-agent && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace)
 (cd tools/strata-mcp && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace)

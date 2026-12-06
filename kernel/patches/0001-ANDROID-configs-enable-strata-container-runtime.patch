@@ -1,10 +1,10 @@
 From 6e5c1dce07a3b0600ba79aaf76224ac91640b85a Mon Sep 17 00:00:00 2001
-From: pochita <2810334190@qq.com>
+From: Strata Contributors <strata@users.noreply.github.com>
 Date: Sun, 6 Dec 2026 23:50:32 +0800
 Subject: [PATCH] ANDROID: configs: enable strata container runtime
 
 Change-Id: I922b164cde5c6cfbd25fa87d351e0cb562bda516
-Signed-off-by: pochita <2810334190@qq.com>
+Signed-off-by: Strata Contributors <strata@users.noreply.github.com>
 ---
  arch/arm64/configs/gki_defconfig | 12 +++++++++---
  ipc/msgutil.c                    |  2 ++

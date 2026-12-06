@@ -38,7 +38,7 @@ test('webui source files obey bridge, token, and refresh-rate standards', () => 
   assert.ok(files.length > 0, 'Expected strata/webui/src source files to exist');
 
   const forbiddenPatterns = [
-    { re: /window\.__POCHITA_HOST__/g, label: 'direct window.__POCHITA_HOST__ access' },
+    { re: /window\.__(?:GOJONA|POCHITA)_HOST__/g, label: 'direct embedded host global access' },
     { re: /window\.ksu\b/g, label: 'direct window.ksu access' },
     { re: /window\.postMessage\s*\(/g, label: 'raw window.postMessage call' },
     {

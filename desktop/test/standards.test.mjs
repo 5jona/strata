@@ -60,7 +60,7 @@ test('desktop package obeys architecture invariants (no sideveil-sdk, no forbidd
 
   const srcFiles = walkFiles(path.join(DESKTOP_ROOT, 'src'), ['.ts', '.tsx']);
   const forbidden = [
-    { re: /window\.__POCHITA_HOST__/g, label: 'direct window.__POCHITA_HOST__' },
+    { re: /window\.__(?:GOJONA|POCHITA)_HOST__/g, label: 'direct embedded host global access' },
     { re: /window\.ksu\b/g, label: 'direct window.ksu' },
   ];
   for (const file of srcFiles) {

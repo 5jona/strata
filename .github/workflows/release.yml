@@ -126,8 +126,8 @@ jobs:
 
       - name: Verify contracts and golden fixtures
         run: |
-          webui/node_modules/.bin/pochita-contracts-gen check contracts/*.contract.json
-          webui/node_modules/.bin/pochita-contracts-gen validate-fixtures contracts/schemas/strata.schema.json contracts/fixtures
+          webui/node_modules/.bin/gojona-contracts-gen check contracts/*.contract.json
+          webui/node_modules/.bin/gojona-contracts-gen validate-fixtures contracts/schemas/strata.schema.json contracts/fixtures
 
       - name: Build KernelSU module archive
         run: bash scripts/build.sh

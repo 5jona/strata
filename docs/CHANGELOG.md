@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Auto-reconnecting SideVeil `hub.sock` plugin backend (`strata.manager`) built on `sideveil-plugin-sdk` with Native HUD scene updates, reliable/ephemeral event tiers, and atomic plugin staging (`scripts/sync-sideveil-plugin.sh`).
   - First-party SideVeil plugin WebUI built with React 19, TypeScript, Tailwind CSS v4, and `@gojona/{ui,bridge,config,sideveil-sdk}` featuring container lifecycle controls, streaming task runner, passthrough/SSH configuration, and a live bridge trace inspector.
 - **Contract-First Schema & Codegen (`contracts/`)**:
-  - Single-source-of-truth `contracts/strata.contract.json` generating deterministic Rust, TypeScript, and JSON Schema artifacts via `@gojona/contracts-gen` (`pochita-contracts-gen`) alongside 13 golden wire fixtures and cross-stack drift gates.
+  - Single-source-of-truth `contracts/strata.contract.json` generating deterministic Rust, TypeScript, and JSON Schema artifacts via `@gojona/contracts-gen` (`gojona-contracts-gen`) alongside 13 golden wire fixtures and cross-stack drift gates.
 - **Device Debugging Toolkit & MCP Server (`container/strata-debug/`, `scripts/`)**:
   - In-container `strata-debug` CLI covering WebView CDP WebSocket inspection/audits, incremental logcat cursors, raw screencap visual checks, `/dev/uinput` multitouch gesture replay, UI tree dump/tap, Perfetto ring-buffer capture and protobuf analysis, and LSPosed/KernelSU/SQLite/pstore/bpftrace diagnostics.
   - Multi-device auto-failover SSH MCP server (`scripts/strata-debug-mcp.py`, 27 tools) with per-device ControlMaster isolation and comprehensive host-side unit tests.

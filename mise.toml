@@ -19,11 +19,11 @@ run = "node scripts/bump-version.mjs --check"
 
 [tasks."contracts:gen"]
 description = "Regenerate Rust, TypeScript, and JSON Schema contracts from contracts/*.contract.json"
-run = "webui/node_modules/.bin/pochita-contracts-gen generate contracts/*.contract.json"
+run = "webui/node_modules/.bin/gojona-contracts-gen generate contracts/*.contract.json"
 
 [tasks."contracts:check"]
 description = "Verify generated contracts have zero drift and validate golden wire fixtures"
-run = "webui/node_modules/.bin/pochita-contracts-gen check contracts/*.contract.json && webui/node_modules/.bin/pochita-contracts-gen validate-fixtures contracts/schemas/strata.schema.json contracts/fixtures"
+run = "webui/node_modules/.bin/gojona-contracts-gen check contracts/*.contract.json && webui/node_modules/.bin/gojona-contracts-gen validate-fixtures contracts/schemas/strata.schema.json contracts/fixtures"
 
 [tasks."rust:check"]
 description = "Run Rust fmt check, clippy (-D warnings), and unit tests across daemon, strata-debug-agent, and strata-mcp"

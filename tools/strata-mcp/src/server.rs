@@ -1,4 +1,4 @@
-//! Official `rmcp` MCP ServerHandler exposing 14 converged Strata Android debugging tools.
+//! Official `rmcp` MCP ServerHandler exposing Strata Android debugging tools.
 
 use std::sync::Arc;
 
@@ -235,7 +235,7 @@ impl ServerHandler for StrataMcpServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("strata-mcp", env!("CARGO_PKG_VERSION")))
-            .with_instructions("Strata Android device debugging MCP server (14 converged tools).")
+            .with_instructions("Strata Android device debugging MCP server.")
     }
 }
 
@@ -245,7 +245,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn tool_router_exposes_exact_14_converged_tools() {
+    fn tool_router_exposes_expected_tools() {
         let srv = StrataMcpServer::new();
         let tools = srv.tool_router.list_all();
         assert_eq!(tools.len(), 14);
