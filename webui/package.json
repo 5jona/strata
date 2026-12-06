@@ -28,7 +28,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.10",
     "@gojona/contracts-gen": "^0.4.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.0",
