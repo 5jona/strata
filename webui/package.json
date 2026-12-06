@@ -23,7 +23,7 @@
     "@gojona/config": "^0.4.1",
     "@gojona/sideveil-sdk": "^0.4.1",
     "@gojona/ui": "^0.4.1",
-    "lucide-react": "^1.75.0",
+    "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
