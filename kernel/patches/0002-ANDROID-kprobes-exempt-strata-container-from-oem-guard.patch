@@ -1,0 +1,199 @@
+From efcaf2665c484764d0c5d1e19c72f0aecd22a1fa Mon Sep 17 00:00:00 2001
+From: pochita <2810334190@qq.com>
+Date: Sun, 6 Dec 2026 23:01:49 +0800
+Subject: [PATCH] ANDROID: kprobes: exempt strata container from oem guard
+
+Change-Id: I0b019d0f06d536a58c7c1eff9ac981513f1a6b0b
+Signed-off-by: pochita <2810334190@qq.com>
+---
+ arch/arm64/kernel/probes/kprobes.c |  11 +++-
+ kernel/kprobes.c                   | 102 +++++++++++++++++++++++++++++
+ 2 files changed, 111 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/kernel/probes/kprobes.c b/arch/arm64/kernel/probes/kprobes.c
+index b0e0f0aed748a8..93cad68ec7a039 100644
+--- a/arch/arm64/kernel/probes/kprobes.c
++++ b/arch/arm64/kernel/probes/kprobes.c
+@@ -42,6 +42,9 @@ DEFINE_PER_CPU(struct kprobe_ctlblk, kprobe_ctlblk);
+ static void __kprobes
+ post_kprobe_handler(struct kprobe *, struct kprobe_ctlblk *, struct pt_regs *);
+ 
++extern bool strata_is_container_task(void);
++extern bool strata_is_oem_guard_kprobe(struct kprobe *kp);
++
+ void *alloc_insn_page(void)
+ {
+ 	void *addr;
+@@ -270,7 +273,8 @@ post_kprobe_handler(struct kprobe *cur, struct kprobe_ctlblk *kcb, struct pt_reg
+ 	}
+ 	/* call post handler */
+ 	kcb->kprobe_status = KPROBE_HIT_SSDONE;
+-	if (cur->post_handler)
++	if (cur->post_handler &&
++	    !(strata_is_oem_guard_kprobe(cur) && strata_is_container_task()))
+ 		cur->post_handler(cur, regs, 0);
+ 
+ 	reset_current_kprobe();
+@@ -341,7 +345,10 @@ kprobe_breakpoint_handler(struct pt_regs *regs, unsigned long esr)
+ 		 * modify the execution path and not need to single-step
+ 		 * Let's just reset current kprobe and exit.
+ 		 */
+-		if (!p->pre_handler || !p->pre_handler(p, regs))
++		if (!p->pre_handler ||
++		    (strata_is_oem_guard_kprobe(p) &&
++		     strata_is_container_task()) ||
++		    !p->pre_handler(p, regs))
+ 			setup_singlestep(p, regs, kcb, 0);
+ 		else
+ 			reset_current_kprobe();
+diff --git a/kernel/kprobes.c b/kernel/kprobes.c
+index da59c68df8412c..72f3da0b4668e6 100644
+--- a/kernel/kprobes.c
++++ b/kernel/kprobes.c
+@@ -39,6 +39,11 @@
+ #include <linux/static_call.h>
+ #include <linux/perf_event.h>
+ #include <linux/execmem.h>
++#include <linux/cgroup.h>
++#include <linux/hardirq.h>
++#include <linux/module.h>
++#include <linux/pid_namespace.h>
++#include <linux/user_namespace.h>
+ 
+ #include <asm/sections.h>
+ #include <asm/cacheflush.h>
+@@ -1190,6 +1195,91 @@ static int disarm_kprobe(struct kprobe *kp, bool reopt)
+ 	return 0;
+ }
+ 
++bool strata_is_container_task(void);
++bool strata_is_oem_guard_kprobe(struct kprobe *kp);
++
++#ifdef CONFIG_KRETPROBES
++static int pre_handler_kretprobe(struct kprobe *p, struct pt_regs *regs);
++#endif
++
++static bool strata_addr_is_oem_guard(unsigned long addr)
++{
++#ifdef CONFIG_MODULES
++	struct module *mod;
++	bool match = false;
++
++	if (!addr)
++		return false;
++
++	preempt_disable();
++	mod = __module_address(addr);
++	if (mod) {
++		const char *name = mod->name;
++
++		if (str_has_prefix(name, "oplus_secure_guard_new") ||
++		    str_has_prefix(name, "oplus_secure_guard") ||
++		    str_has_prefix(name, "secure_guard") ||
++		    str_has_prefix(name, "rootguard"))
++			match = true;
++	}
++	preempt_enable();
++
++	return match;
++#else
++	return false;
++#endif
++}
++NOKPROBE_SYMBOL(strata_addr_is_oem_guard);
++
++bool strata_is_container_task(void)
++{
++#if defined(CONFIG_CGROUPS) && defined(CONFIG_PID_NS) && defined(CONFIG_USER_NS)
++	struct cgroup *cgrp;
++	char name[16];
++	bool match = false;
++
++	if (in_interrupt() || !current || !current->mm)
++		return false;
++
++	if (task_active_pid_ns(current) == &init_pid_ns ||
++	    current_user_ns() == &init_user_ns)
++		return false;
++
++	rcu_read_lock();
++	cgrp = task_dfl_cgroup(current);
++	if (cgrp && cgrp->level >= 2 && cgrp->ancestors[1]) {
++		if (cgroup_name(cgrp->ancestors[1], name, sizeof(name)) > 0 &&
++		    strcmp(name, "strata") == 0)
++			match = true;
++	}
++	rcu_read_unlock();
++
++	return match;
++#else
++	return false;
++#endif
++}
++NOKPROBE_SYMBOL(strata_is_container_task);
++
++bool strata_is_oem_guard_kprobe(struct kprobe *kp)
++{
++	if (!kp)
++		return false;
++
++#ifdef CONFIG_KRETPROBES
++	if (kp->pre_handler == pre_handler_kretprobe) {
++		struct kretprobe *rp = container_of(kp, struct kretprobe, kp);
++
++		return strata_addr_is_oem_guard((unsigned long)rp->entry_handler) ||
++		       strata_addr_is_oem_guard((unsigned long)rp->handler);
++	}
++#endif
++
++	return strata_addr_is_oem_guard((unsigned long)kp->pre_handler) ||
++	       strata_addr_is_oem_guard((unsigned long)kp->post_handler);
++}
++NOKPROBE_SYMBOL(strata_is_oem_guard_kprobe);
++
+ /*
+  * Aggregate handlers for multiple kprobes support - these handlers
+  * take care of invoking the individual kprobe handlers on p->list
+@@ -1200,6 +1290,9 @@ static int aggr_pre_handler(struct kprobe *p, struct pt_regs *regs)
+ 
+ 	list_for_each_entry_rcu(kp, &p->list, list) {
+ 		if (kp->pre_handler && likely(!kprobe_disabled(kp))) {
++			if (strata_is_oem_guard_kprobe(kp) &&
++			    strata_is_container_task())
++				continue;
+ 			set_kprobe_instance(kp);
+ 			if (kp->pre_handler(kp, regs))
+ 				return 1;
+@@ -1217,6 +1310,9 @@ static void aggr_post_handler(struct kprobe *p, struct pt_regs *regs,
+ 
+ 	list_for_each_entry_rcu(kp, &p->list, list) {
+ 		if (kp->post_handler && likely(!kprobe_disabled(kp))) {
++			if (strata_is_oem_guard_kprobe(kp) &&
++			    strata_is_container_task())
++				continue;
+ 			set_kprobe_instance(kp);
+ 			kp->post_handler(kp, regs, flags);
+ 			reset_kprobe_instance();
+@@ -2105,6 +2201,9 @@ static int pre_handler_kretprobe(struct kprobe *p, struct pt_regs *regs)
+ 	struct kretprobe_holder *rph = rp->rph;
+ 	struct kretprobe_instance *ri;
+ 
++	if (strata_is_oem_guard_kprobe(p) && strata_is_container_task())
++		return 0;
++
+ 	ri = objpool_pop(&rph->pool);
+ 	if (!ri) {
+ 		rp->nmissed++;
+@@ -2134,6 +2233,9 @@ static int pre_handler_kretprobe(struct kprobe *p, struct pt_regs *regs)
+ 	struct kretprobe_instance *ri;
+ 	struct rethook_node *rhn;
+ 
++	if (strata_is_oem_guard_kprobe(p) && strata_is_container_task())
++		return 0;
++
+ 	rhn = rethook_try_get(rp->rh);
+ 	if (!rhn) {
+ 		rp->nmissed++;
+-- 
+2.55.0
+

@@ -1,0 +1,120 @@
+From 6e5c1dce07a3b0600ba79aaf76224ac91640b85a Mon Sep 17 00:00:00 2001
+From: pochita <2810334190@qq.com>
+Date: Sun, 6 Dec 2026 23:50:32 +0800
+Subject: [PATCH] ANDROID: configs: enable strata container runtime
+
+Change-Id: I922b164cde5c6cfbd25fa87d351e0cb562bda516
+Signed-off-by: pochita <2810334190@qq.com>
+---
+ arch/arm64/configs/gki_defconfig | 12 +++++++++---
+ ipc/msgutil.c                    |  2 ++
+ ipc/namespace.c                  |  2 ++
+ 3 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/configs/gki_defconfig b/arch/arm64/configs/gki_defconfig
+index ea9b72f4ebc7dc..31f74b2702d423 100644
+--- a/arch/arm64/configs/gki_defconfig
++++ b/arch/arm64/configs/gki_defconfig
+@@ -1,4 +1,5 @@
+ CONFIG_LOCALVERSION="-4k"
++CONFIG_POSIX_MQUEUE=y
+ CONFIG_AUDIT=y
+ CONFIG_TIME_KUNIT_TEST=m
+ CONFIG_NO_HZ=y
+@@ -40,7 +41,7 @@ CONFIG_CPUSETS_V1=y
+ CONFIG_CGROUP_CPUACCT=y
+ CONFIG_CGROUP_BPF=y
+ CONFIG_NAMESPACES=y
+-# CONFIG_PID_NS is not set
++CONFIG_USER_NS=y
+ CONFIG_RT_SOFTIRQ_AWARE_SCHED=y
+ # CONFIG_RD_BZIP2 is not set
+ # CONFIG_RD_LZMA is not set
+@@ -49,7 +50,6 @@ CONFIG_RT_SOFTIRQ_AWARE_SCHED=y
+ CONFIG_BOOT_CONFIG=y
+ CONFIG_EXPERT=y
+ # CONFIG_SYSFS_SYSCALL is not set
+-# CONFIG_FHANDLE is not set
+ # CONFIG_RSEQ is not set
+ CONFIG_KALLSYMS_ALL=y
+ CONFIG_PROFILING=y
+@@ -212,6 +212,7 @@ CONFIG_NETFILTER_XT_TARGET_TPROXY=y
+ CONFIG_NETFILTER_XT_TARGET_TRACE=y
+ CONFIG_NETFILTER_XT_TARGET_SECMARK=y
+ CONFIG_NETFILTER_XT_TARGET_TCPMSS=y
++CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
+ CONFIG_NETFILTER_XT_MATCH_BPF=y
+ CONFIG_NETFILTER_XT_MATCH_COMMENT=y
+ CONFIG_NETFILTER_XT_MATCH_CONNBYTES=y
+@@ -381,6 +382,8 @@ CONFIG_NETDEVICES=y
+ CONFIG_DUMMY=y
+ CONFIG_WIREGUARD=y
+ CONFIG_IFB=y
++CONFIG_MACVLAN=y
++CONFIG_VXLAN=y
+ CONFIG_MACSEC=m
+ CONFIG_TUN=y
+ CONFIG_VETH=y
+@@ -706,7 +709,11 @@ CONFIG_VFAT_FS=y
+ CONFIG_FAT_KUNIT_TEST=m
+ CONFIG_EXFAT_FS=y
+ CONFIG_TMPFS=y
++CONFIG_TMPFS_POSIX_ACL=y
+ # CONFIG_EFIVAR_FS is not set
++CONFIG_SQUASHFS=y
++CONFIG_SQUASHFS_XZ=y
++CONFIG_SQUASHFS_ZSTD=y
+ CONFIG_PSTORE=y
+ CONFIG_PSTORE_CONSOLE=y
+ CONFIG_PSTORE_PMSG=y
+@@ -794,7 +801,6 @@ CONFIG_CRYPTO_POLYVAL_ARM64_CE=y
+ CONFIG_CRYPTO_AES_ARM64_CE_BLK=y
+ CONFIG_TRACE_MMIO_ACCESS=y
+ CONFIG_CRC_CCITT=y
+-CONFIG_XZ_DEC=y
+ CONFIG_SWIOTLB_DYNAMIC=y
+ CONFIG_DMA_RESTRICTED_POOL=y
+ CONFIG_DMA_CMA=y
+diff --git a/ipc/msgutil.c b/ipc/msgutil.c
+index c7be0c79264767..69f03ce4b3bed7 100644
+--- a/ipc/msgutil.c
++++ b/ipc/msgutil.c
+@@ -4,6 +4,7 @@
+  * Copyright (C) 1999, 2004 Manfred Spraul
+  */
+ 
++#include <linux/export.h>
+ #include <linux/spinlock.h>
+ #include <linux/init.h>
+ #include <linux/security.h>
+@@ -33,6 +34,7 @@ struct ipc_namespace init_ipc_ns = {
+ 	.ns.ops = &ipcns_operations,
+ #endif
+ };
++EXPORT_SYMBOL_GPL(init_ipc_ns);
+ 
+ struct msg_msgseg {
+ 	struct msg_msgseg *next;
+diff --git a/ipc/namespace.c b/ipc/namespace.c
+index 4df91ceeeafe9f..e98e048bd30283 100644
+--- a/ipc/namespace.c
++++ b/ipc/namespace.c
+@@ -4,6 +4,7 @@
+  * Copyright (C) 2006 Pavel Emelyanov <xemul@openvz.org> OpenVZ, SWsoft Inc.
+  */
+ 
++#include <linux/export.h>
+ #include <linux/ipc.h>
+ #include <linux/msg.h>
+ #include <linux/ipc_namespace.h>
+@@ -207,6 +208,7 @@ void put_ipc_ns(struct ipc_namespace *ns)
+ 			schedule_work(&free_ipc_work);
+ 	}
+ }
++EXPORT_SYMBOL_GPL(put_ipc_ns);
+ 
+ static inline struct ipc_namespace *to_ipc_ns(struct ns_common *ns)
+ {
+-- 
+2.55.0
+
