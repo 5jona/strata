@@ -4,8 +4,8 @@ Strata is a standalone, zero-GKI-modification, pure-Rust multi-container Linux r
 
 ## Key Capabilities
 
-- **Pure-Rust Container Runtime**: Direct `/dev/loop-control` ioctls, SELinux xattr labeling, `ext4` mounting with concurrent-mount (`IMAGE_BUSY`) protection, progressive namespace isolation (`NEWNS`, `NEWUTS`, `NEWCGROUP`, `NEWTIME`), minimal `tmpfs /dev` (hiding `/dev/block/*` by default), `pivot_root(".", ".")`, Linux v3 capability bounding, and native `FITRIM` compaction.
-- **Zero-Polling Supervision & Clean Teardown**: `pidfd_open` + Tokio `AsyncFd` monitors container init processes without polling; dual-signal teardown (cgroup v2 + mount namespace inode scan) guarantees `mounts == 0 && loops == 0` without requiring `PID_NS`.
+- **Pure-Rust Container Runtime**: Direct `/dev/loop-control` ioctls, SELinux xattr labeling, `ext4` mounting with concurrent-mount (`IMAGE_BUSY`) protection, full namespace isolation (`USER_NS`, `PID_NS`, `IPC_NS`, `CGROUP_NS`, `NET_NS`, optional `CLONE_NEWTIME`), `MOUNT_ATTR_IDMAP` idmapped rootfs attachment, minimal `tmpfs /dev`, container-owned `devpts` (`newinstance`), `pivot_root(".", ".")`, Linux v3 capability bounding, and native `FITRIM` compaction.
+- **Userspace TUN Networking & Supervision**: Host `uid=0` `smoltcp` stack (`strata-sys::tun` + `stratad::netstack`) over `/dev/tun` inside `NET_NS` provides dynamic DNS proxying (`10.200.0.1:53`), outbound connectivity, and inbound SSH/port forwarding; `pidfd_open` + Tokio `AsyncFd` monitors container init without polling, and dual-signal teardown guarantees `mounts == 0 && loops == 0`.
 - **Multi-Container Control Plane**: `/data/adb/strata/run/strata.sock` (`0700 root:root`, `SO_PEERCRED` `uid == 0`) and Bearer-authenticated HTTP/WS endpoints serve JSON-RPC 2.0 for CLI management, headless streaming execution, managed services, container tool management (`mise` + `uv`), and SideVeil / Desktop UIs.
 - **Native Interactive CLI**: `strata` (symlinked at `/data/adb/ksu/bin/strata`) supports `start`, `stop`, `restart`, `status`, `list`, `enter`, `exec`, `py`, `debug`, `dns`, `logs`, `ssh-key`, `compact`, `fsck`, `backup`, `tools`, `web`, and `config`, using local single-threaded `setns` for zero-overhead interactive TTY sessions.
 - **Android Host Bridge & Static Rust Debug Agent**: Syncs `/etc/resolv.conf`, `/run/strata/host.env`, canonical `/etc/profile.d/strata-env.sh` + `/etc/strata/layout.json`, POSIX `host-exec`, and the static musl `strata-debug` binary without invoking Bionic binaries inside glibc containers.
@@ -19,14 +19,14 @@ Strata is a standalone, zero-GKI-modification, pure-Rust multi-container Linux r
   - `daemon/crates/stratad`: UID 0 Tokio daemon, `strata.sock` + HTTP/WS control plane, tool manager, and optional auto-reconnecting SideVeil `hub.sock` plugin backend (`strata.manager`).
   - `daemon/crates/strata-ctl`: Multi-container CLI binary (`strata`).
 - `tools/`: Standalone Rust debugging tools:
-  - `tools/strata-debug-agent`: Static musl (`aarch64-unknown-linux-musl`) on-device L1–L5 debugging binary (`strata-debug`).
+  - `tools/strata-debug-agent`: Static musl (`aarch64-unknown-linux-musl`) on-device debugging binary (`strata-debug`).
   - `tools/strata-mcp`: Host-side async Rust MCP server (`strata-mcp`).
 - `module/`: KernelSU module static sources (`module.prop`, `config.json`, lifecycle scripts, `container/{host-exec,setup-container.sh}`, `plugins/strata.manager/manifest.json`).
 - `contracts/`: Single-source-of-truth contract spec (`strata.contract.json`), generated JSON Schema, and golden wire fixtures validated via `@gojona/contracts-gen`.
 - `webui/`: React 19 + TypeScript + Tailwind v4 frontends built into `out/stage/plugins/strata.manager/web/` and `out/stage/webroot/`.
 - `desktop/`: Cross-platform Tauri v2 PC companion (`desktop/src/`, `desktop/crates/strata-desktop-core/`, `desktop/src-tauri/`).
 - `scripts/`: Build, hot-reload, version management (`bump-version.mjs`), device bootstrap, and live verification scripts.
-- `docs/`: Architecture map (`docs/ARCHITECTURE.md`), changelog (`docs/CHANGELOG.md`), GKI decision records (`docs/architecture-decisions.md`), and upstream backlog.
+- `docs/`: Architecture map (`docs/ARCHITECTURE.md`), changelog (`docs/CHANGELOG.md`), and GKI decision records (`docs/architecture-decisions.md`).
 
 ## Standalone Build & Verification
 
@@ -70,7 +70,7 @@ sideveil-protocol = { path = "../../sideveil/hub/crates/sideveil-protocol" }
 sideveil-plugin-sdk = { path = "../../sideveil/hub/crates/sideveil-plugin-sdk" }
 ```
 
-Similarly, when co-developing WebUI or Desktop packages with a local `gojona-kit` checkout, set `POCHITA_KIT_ROOT=/path/to/gojona-kit` when running Vite or `pnpm check`.
+Similarly, when co-developing WebUI or Desktop packages with a local `gojona-kit` checkout, set `GOJONA_KIT_ROOT=/path/to/gojona-kit` when running Vite or `pnpm check`.
 
 ## License
 

@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directories:
+      - "/webui"
+      - "/desktop"
+    schedule:
+      interval: "weekly"
+    groups:
+      gojona-kit:
+        patterns:
+          - "@gojona/*"
+
