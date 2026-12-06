@@ -4,7 +4,7 @@
   src: url("../assets/fonts/MapleMono-NF-CN-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -12,23 +12,65 @@
   src: url("../assets/fonts/MapleMono-NF-CN-Bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 /* Terminal canvas & scrollbar polish */
 .strata-xterm-host {
   font-family:
-    "Maple Mono NF CN", "JetBrains Mono", "Cascadia Code", "Noto Sans Mono CJK SC", "PingFang SC",
-    "Microsoft YaHei", monospace;
-  font-variant-ligatures: contextual;
+    "Maple Mono NF CN", "JetBrains Mono", "Cascadia Code", "Cascadia Mono", "Consolas",
+    "Noto Sans Mono CJK SC", "PingFang SC", "Microsoft YaHei", monospace;
+  font-variant-ligatures: none;
+}
+
+.strata-xterm-host .xterm-rows {
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
+  font-kerning: none;
+  -webkit-font-smoothing: subpixel-antialiased;
+  text-rendering: optimizeSpeed;
+}
+
+.strata-terminal-bar {
+  background: color-mix(
+    in srgb,
+    var(--surface-sidebar, rgba(248, 250, 255, 0.56)) 78%,
+    transparent
+  );
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.strata-terminal-surface {
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    inset 0 1px 0 var(--border-specular, rgba(255, 255, 255, 0.42)),
+    0 10px 28px -14px rgba(15, 23, 42, 0.18);
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.strata-terminal-surface[data-translucent="true"] {
+  backdrop-filter: blur(20px) saturate(145%);
+}
+
+/* Disable redundant CSS blur over native DWM Acrylic/Mica or macOS Vibrancy */
+:root[data-surface="native-glass"] .strata-terminal-surface[data-translucent="true"],
+:root[data-surface="native-glass"] .strata-terminal-bar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .strata-xterm-host .xterm {
   height: 100%;
-  padding: 8px 10px;
+  padding: 10px 12px;
 }
 
-.strata-xterm-host .xterm-viewport {
+.strata-xterm-host .xterm .xterm-viewport {
+  /* biome-ignore lint/complexity/noImportantStyles: overrides xterm inline viewport background */
+  background-color: transparent !important;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }

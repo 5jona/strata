@@ -45,6 +45,10 @@ export class MockStrataTransport implements StrataTransport {
     this.dataset = createMockDatasetForDevice(deviceId);
   }
 
+  getHttpEndpoint(): null {
+    return null;
+  }
+
   private ctx(): MockRuntimeContext {
     return {
       dataset: this.dataset,
@@ -216,9 +220,11 @@ export class MockStrataTransport implements StrataTransport {
       setDefault: options.setDefault,
       hostBridge: options.hostBridge,
       ...(options.extraCharDevs ? { extraCharDevs: options.extraCharDevs } : {}),
-      l5DiagnosticMounts: options.l5DiagnosticMounts,
+      kernelDiagnosticMounts: options.kernelDiagnosticMounts,
       syncAndroidDns: options.syncAndroidDns,
       noatime: options.noatime,
+      ...(options.initMode ? { initMode: options.initMode } : {}),
+      ...(options.defaultUser ? { defaultUser: options.defaultUser } : {}),
     });
     const now = Date.now();
     return {

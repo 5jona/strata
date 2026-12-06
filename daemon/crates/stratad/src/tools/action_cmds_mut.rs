@@ -86,11 +86,9 @@ pub(super) fn build_uninstall_command(
             "set -eu; dnf remove -y -- \"$@\"",
             "strata-dnf-uninstall",
         ),
-        ToolManagerKind::Bundle | ToolManagerKind::System | ToolManagerKind::Manual => {
-            Err(DaemonError::InvalidParams(
-                "tools.uninstall supports mise, uv, apt, apk, pacman, or dnf managers".to_owned(),
-            ))
-        }
+        ToolManagerKind::System | ToolManagerKind::Manual => Err(DaemonError::InvalidParams(
+            "tools.uninstall supports mise, uv, apt, apk, pacman, or dnf managers".to_owned(),
+        )),
     }
 }
 
@@ -117,6 +115,8 @@ pub(super) fn build_upgrade_command(
     packages: &[String],
     bump: bool,
     bins: &LiveToolBins,
+    target_user: &str,
+    target_home: &str,
 ) -> DaemonResult<Vec<String>> {
     let target = manager.unwrap_or(ToolManagerKind::Mise);
     let validated: Vec<String> = packages
@@ -132,9 +132,16 @@ pub(super) fn build_upgrade_command(
             let bump_flag = if bump { "--bump" } else { "" };
             let script = format!(
                 r#"set -eu
-mise_bin=$1; uv_bin=$2
-if command -v "$mise_bin" >/dev/null 2>&1 || [ -x "$mise_bin" ]; then "$mise_bin" upgrade --yes {bump_flag}; fi
-if command -v "$uv_bin" >/dev/null 2>&1 || [ -x "$uv_bin" ]; then "$uv_bin" tool upgrade --all || true; fi
+target_user=$1; target_home=$2; mise_bin=$3; uv_bin=$4
+if HOME="$target_home" command -v "$mise_bin" >/dev/null 2>&1 || [ -x "$mise_bin" ]; then
+  HOME="$target_home" "$mise_bin" upgrade --yes {bump_flag}
+fi
+if HOME="$target_home" command -v "$uv_bin" >/dev/null 2>&1 || [ -x "$uv_bin" ]; then
+  HOME="$target_home" "$uv_bin" tool upgrade --all || true
+fi
+if [ "$target_user" != "root" ]; then
+  chown -R "${{target_user}}:${{target_user}}" "$target_home/.local" "$target_home/.config" "$target_home/.cache" >/dev/null 2>&1 || true
+fi
 if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update && apt-get upgrade -y
@@ -151,6 +158,8 @@ fi"#
                 "-c".to_owned(),
                 script,
                 "strata-upgrade-all".to_owned(),
+                target_user.to_owned(),
+                target_home.to_owned(),
                 mise_bin.to_owned(),
                 uv_bin.to_owned(),
             ])
@@ -245,12 +254,9 @@ fi"#
             cmd.extend(validated);
             Ok(cmd)
         }
-        Some(ToolManagerKind::Bundle | ToolManagerKind::System | ToolManagerKind::Manual) => {
-            Err(DaemonError::InvalidParams(
-                "tools.upgrade supports mise, uv, apt, apk, pacman, dnf, or omitted manager"
-                    .to_owned(),
-            ))
-        }
+        Some(ToolManagerKind::System | ToolManagerKind::Manual) => Err(DaemonError::InvalidParams(
+            "tools.upgrade supports mise, uv, apt, apk, pacman, dnf, or omitted manager".to_owned(),
+        )),
     }
 }
 
@@ -272,20 +278,23 @@ mod tests {
                 true,
                 &bins
             )
-            .is_err()
+            .is_ok()
         );
         assert!(
             build_install_command(
                 ToolManagerKind::Mise,
                 &["node;rm -rf /".to_owned()],
                 true,
-                &bins
+                &bins,
             )
             .is_err()
         );
         assert!(
-            build_uninstall_command(ToolManagerKind::Apt, &["dropbear-bin".to_owned()], &bins)
+            build_uninstall_command(ToolManagerKind::Apt, &["openssh-server".to_owned()], &bins)
                 .is_err()
+        );
+        assert!(
+            build_uninstall_command(ToolManagerKind::Apt, &["sudo".to_owned()], &bins).is_err()
         );
         let cmd = build_install_command(
             ToolManagerKind::Mise,
@@ -325,9 +334,15 @@ mod tests {
             &["ripgrep".to_owned()],
             false,
             &bins,
+            "ubuntu",
+            "/home/ubuntu",
         )
         .expect("targeted apk upgrade");
         assert_eq!(apk_targeted.last().map(String::as_str), Some("ripgrep"));
         assert!(apk_targeted[2].contains("apk upgrade --"));
+
+        let upgrade_all = build_upgrade_command(None, &[], true, &bins, "ubuntu", "/home/ubuntu")
+            .expect("upgrade all");
+        assert!(upgrade_all[2].contains("HOME=\"$target_home\""));
     }
 }

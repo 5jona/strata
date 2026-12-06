@@ -33,7 +33,7 @@ export function AddDeviceModal({
   const [mode, setMode] = useState<'adb' | 'manual'>('adb');
   const [adbPort, setAdbPort] = useState('7681');
   const [label, setLabel] = useState('');
-  const [host, setHost] = useState('192.168.1.');
+  const [host, setHost] = useState('');
   const [port, setPort] = useState('7681');
   const [token, setToken] = useState('');
   const [sshPort, setSshPort] = useState('2222');
@@ -56,7 +56,7 @@ export function AddDeviceModal({
     } else {
       setMode('adb');
       setLabel('');
-      setHost('192.168.1.');
+      setHost('');
       setPort('7681');
       setToken('');
       setSshPort('2222');
@@ -203,7 +203,7 @@ export function AddDeviceModal({
                   mono
                   readOnly={isEditingAdbLike}
                   value={host}
-                  placeholder="192.168.1.100 或 127.0.0.1"
+                  placeholder="例如：192.0.2.10 或 127.0.0.1"
                   onChange={(e) => setHost(e.target.value)}
                 />
               </div>
@@ -250,7 +250,7 @@ export function AddDeviceModal({
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={probing}
+                  disabled={probing || !host.trim()}
                   onClick={() => void handleProbe()}
                 >
                   {probing ? '探测中…' : '测试连通性'}

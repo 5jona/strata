@@ -58,7 +58,7 @@ export function AdbDeviceDiscoveryPanel({
             return (
               <div
                 key={adb.serial}
-                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2.5"
+                className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2.5"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">

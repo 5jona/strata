@@ -4,13 +4,12 @@ import { AddDeviceModal } from './components/AddDeviceModal.tsx';
 import { ContainersView } from './components/ContainersView.tsx';
 import { FirstRunOnboarding } from './components/FirstRunOnboarding.tsx';
 import { InstallView } from './components/InstallView.tsx';
-import { LogsKernelView } from './components/LogsKernelView.tsx';
-import { NetworkSshView } from './components/NetworkSshView.tsx';
-import { ServicesView } from './components/ServicesView.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
+import { SystemHubView } from './components/SystemHubView.tsx';
 import { ToolsView } from './components/tools/ToolsView.tsx';
 import { useDesktopDevices } from './hooks/useDesktopDevices.ts';
 import { useStrataWorkspace } from './hooks/useStrataWorkspace.ts';
+import { useWindowMaterial } from './hooks/useWindowMaterial.ts';
 import type { DeviceProfile, NavViewId, TerminalTabSpec } from './types/device.ts';
 import { STRATA_METHODS } from './types/rpc.ts';
 
@@ -27,6 +26,7 @@ function StrataDesktopShell() {
 
   const devicesState = useDesktopDevices();
   const workspace = useStrataWorkspace(devicesState.transport);
+  const windowMaterialState = useWindowMaterial();
   const activeDevice = devicesState.activeDevice;
   const activeTransport = devicesState.transport;
 
@@ -102,7 +102,7 @@ function StrataDesktopShell() {
   };
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+    <div className="strata-app-canvas flex h-full w-full overflow-hidden text-[var(--text-primary)]">
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
@@ -119,6 +119,9 @@ function StrataDesktopShell() {
         onRemoveDevice={(id) => void devicesState.removeDevice(id)}
         onOpenAddDevice={() => openDeviceModal(null)}
         onScanAdb={() => void devicesState.scanAdbDevices()}
+        windowMaterial={windowMaterialState.material}
+        materialCapabilities={windowMaterialState.capabilities}
+        onSelectWindowMaterial={windowMaterialState.setMaterial}
       />
 
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -126,7 +129,7 @@ function StrataDesktopShell() {
           <div className="border-b border-[var(--border-hairline)] p-3">
             <StatusBanner
               tone="danger"
-              title={`无法连接到设备 ${activeDevice?.label ?? ''}`}
+              title={`无法连接设备 ${activeDevice?.label ?? ''}`}
               description={devicesState.connectionError}
               action={
                 <div className="flex items-center gap-2">
@@ -136,11 +139,11 @@ function StrataDesktopShell() {
                       variant="primary"
                       onClick={() => openDeviceModal(activeDevice)}
                     >
-                      补充 Token / 编辑设备
+                      更新密钥 / 编辑设备
                     </Button>
                   )}
                   <Button size="sm" variant="secondary" onClick={() => openDeviceModal(null)}>
-                    管理设备连接
+                    管理设备
                   </Button>
                 </div>
               }
@@ -186,19 +189,6 @@ function StrataDesktopShell() {
               />
             )}
 
-            {activeView === 'services' && (
-              <ServicesView
-                transport={activeTransport}
-                containers={workspace.containers}
-                selectedContainerId={workspace.selectedContainerId}
-                onSelectContainer={workspace.setSelectedContainerId}
-                servicesByContainer={workspace.servicesByContainer}
-                onRefreshServices={workspace.refreshServices}
-                onStartContainer={handleStartContainer}
-                runAction={workspace.runAction}
-              />
-            )}
-
             {activeView === 'install' && (
               <InstallView
                 transport={activeTransport}
@@ -216,25 +206,20 @@ function StrataDesktopShell() {
               />
             )}
 
-            {activeView === 'network' && (
-              <NetworkSshView
+            {activeView === 'system' && (
+              <SystemHubView
                 device={activeDevice}
                 transport={activeTransport}
                 containers={workspace.containers}
                 selectedContainerId={workspace.selectedContainerId}
                 onSelectContainer={workspace.setSelectedContainerId}
+                servicesByContainer={workspace.servicesByContainer}
+                onRefreshServices={workspace.refreshServices}
                 webStatus={workspace.webStatus}
+                capabilities={workspace.capabilities}
                 onRefresh={workspace.refreshAll}
                 onStartContainer={handleStartContainer}
                 runAction={workspace.runAction}
-              />
-            )}
-
-            {activeView === 'logs' && (
-              <LogsKernelView
-                transport={activeTransport}
-                capabilities={workspace.capabilities}
-                containers={workspace.containers}
               />
             )}
 
@@ -242,7 +227,7 @@ function StrataDesktopShell() {
               <Suspense
                 fallback={
                   <div className="flex h-full items-center justify-center text-xs text-[var(--text-secondary)]">
-                    正在按需加载终端引擎 (xterm.js)…
+                    正在加载终端…
                   </div>
                 }
               >

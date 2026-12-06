@@ -1,9 +1,10 @@
-import type {
-  ContainerConfig,
-  ContainerServiceRuntime,
-  ContainerStatusSnapshot,
-  KernelCapabilitiesResult,
-  WebStatusResult,
+import {
+  type ContainerConfig,
+  type ContainerServiceRuntime,
+  type ContainerStatusSnapshot,
+  type KernelCapabilitiesResult,
+  STRATA_PROTOCOL,
+  type WebStatusResult,
 } from '../types/protocol.ts';
 import { createInitialToolsState, type MockToolsState } from './mockToolsInitialState.ts';
 
@@ -45,7 +46,11 @@ function makeTabletDataset(): MockDeviceDataset {
     dnsServers: ['223.5.5.5', '1.1.1.1'],
     fsckOnMount: false,
     noatime: true,
-    initCommand: ['/bin/sh', '/etc/strata/init.sh'],
+    initCommand: [],
+    initMode: 'systemd',
+    defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+    uidMapStart: STRATA_PROTOCOL.DEFAULT_UID_MAP_START,
+    uidMapCount: STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
     services: [
       {
         id: 'rsshub',
@@ -79,13 +84,14 @@ function makeTabletDataset(): MockDeviceDataset {
     mountDir: '/data/local/strata/containers/arch-dev/mnt',
     hostname: 'arch-dev',
     ssh: { enabled: true, listenAddr: '0.0.0.0', port: 2223, keepaliveSecs: 60 },
+    uidMapStart: STRATA_PROTOCOL.DEFAULT_UID_MAP_START + STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
     services: [],
   };
 
   return {
     deviceLabel: 'Demo Tablet',
     capabilities: {
-      kernelRelease: '6.6.56-android16-8-gki-demo',
+      kernelRelease: '6.12.0-android16-gki-demo',
       pidNs: true,
       ipcNs: true,
       sysvIpc: false,
@@ -98,8 +104,12 @@ function makeTabletDataset(): MockDeviceDataset {
       cgroupBpf: true,
       ioUring: true,
       kvm: false,
-      devtmpfs: true,
-      systemdReady: false,
+      devtmpfs: false,
+      idmappedMounts: true,
+      tmpfsXattr: true,
+      posixMqueue: true,
+      containerExemptionPresent: true,
+      systemdReady: true,
       dockerReady: false,
     },
     webStatus: {
@@ -143,6 +153,10 @@ function makeTabletDataset(): MockDeviceDataset {
           primaryIpv4: '192.0.2.10',
           hostBridge: true,
           hostRuntime: false,
+          initMode: 'systemd',
+          defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+          uidMapStart: STRATA_PROTOCOL.DEFAULT_UID_MAP_START,
+          uidMapCount: STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
           uptimeMs: 14_820_000,
           restartCount: 0,
           activeLeases: 1,
@@ -190,8 +204,9 @@ function makeTabletDataset(): MockDeviceDataset {
           'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDesktopWorkstationKey demo@workstation',
         ],
         logs: [
-          '[init] mounted /proc /sys /dev/pts inside main container',
-          '[init] dropbear listening on 0.0.0.0:2222 (public-key only)',
+          '[stage2] mounted USER_NS idmap + PID_NS + devpts newinstance',
+          '[systemd] systemd 255 running as PID 1 inside main container',
+          '[sshd] listening on 0.0.0.0:2222 (public-key only)',
           '[init] synced Android DNS -> /etc/resolv.conf',
         ],
         tools: createInitialToolsState('main', true),
@@ -214,6 +229,11 @@ function makeTabletDataset(): MockDeviceDataset {
           primaryIpv4: '192.0.2.10',
           hostBridge: true,
           hostRuntime: false,
+          initMode: 'systemd',
+          defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+          uidMapStart:
+            STRATA_PROTOCOL.DEFAULT_UID_MAP_START + STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
+          uidMapCount: STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
           uptimeMs: 0,
           restartCount: 0,
           activeLeases: 0,
@@ -237,7 +257,7 @@ function makeTabletDataset(): MockDeviceDataset {
 function makePhoneDataset(): MockDeviceDataset {
   const dataset = makeTabletDataset();
   dataset.deviceLabel = 'Demo Phone';
-  dataset.capabilities.kernelRelease = '6.6.72-android16-gki-demo-phone';
+  dataset.capabilities.kernelRelease = '6.6.0-android16-gki-demo';
   dataset.webStatus.lanUrls = ['http://192.0.2.20:7681'];
   const main = dataset.containers.main;
   if (main) {

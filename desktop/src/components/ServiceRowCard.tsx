@@ -41,14 +41,11 @@ export function ServiceRowCard({
       <div className="min-w-[220px] flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-[var(--text-primary)]">{service.name}</span>
-          <span className="font-mono text-xs text-[var(--text-secondary)]">({service.id})</span>
           <Badge variant={meta.variant}>{meta.label}</Badge>
-          {service.pid && <Badge variant="neutral">PID {service.pid}</Badge>}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
           {spec && <span className="truncate">{spec.command.join(' ')}</span>}
-          <span>运行 {formatUptime(service.uptimeMs)}</span>
-          <span>已重启 {service.restartCount} 次</span>
+          <span>运行时长：{formatUptime(service.uptimeMs)}</span>
           {service.lastError && (
             <span className="text-[var(--danger)]">错误：{service.lastError}</span>
           )}
@@ -57,7 +54,7 @@ export function ServiceRowCard({
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-          <span>开机自启</span>
+          <span>自启</span>
           <Switch
             checked={service.autoStart}
             disabled={busy}

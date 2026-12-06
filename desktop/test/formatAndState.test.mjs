@@ -4,6 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  buildCloneContainerParams,
+  validateInstallSshPort,
+} from '../src/components/install/installHelpers.ts';
+import { canonicalPubkeyMaterial, deduplicateLocalSshKeys } from '../src/components/sshKeyUtils.ts';
+import {
   formatBytes,
   formatEnvLines,
   formatSshCommand,
@@ -17,9 +22,9 @@ import {
 } from '../src/lib/format.ts';
 import {
   getCustomMounts,
-  hasL5DiagMounts,
+  hasKernelDiagMounts,
   toggleCharDev,
-  toggleL5DiagMounts,
+  toggleKernelDiagMounts,
 } from '../src/lib/passthrough.ts';
 import { resolveLaunchSshTarget } from '../src/lib/sshTarget.ts';
 import { isTauriRuntime, tauriDeviceBridge } from '../src/transport/tauriBridge.ts';
@@ -87,8 +92,8 @@ test('service spec parsing and validation catch malformed fields', () => {
     }),
   );
 
-  const keyInfo = summarizeSshKey('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest pochita@pc');
-  assert.deepEqual(keyInfo, { algo: 'ED25519', label: 'pochita@pc' });
+  const keyInfo = summarizeSshKey('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest user@pc');
+  assert.deepEqual(keyInfo, { algo: 'ED25519', label: 'user@pc' });
 });
 
 test('tauriDeviceBridge falls back cleanly outside native Tauri runtime', async () => {
@@ -114,7 +119,7 @@ test('tauriDeviceBridge falls back cleanly outside native Tauri runtime', async 
   assert.equal(await tauriDeviceBridge.removePortForward('emulator-5554', fwd.localPort), true);
 });
 
-test('resolveLaunchSshTarget auto-forwards SSH port for USB ADB without LAN IP', async () => {
+test('resolveLaunchSshTarget always forwards SSH port for ADB even when primaryIpv4 is set', async () => {
   const adbDevice = {
     id: 'adb-emulator-5554',
     label: 'USB Device',
@@ -125,7 +130,7 @@ test('resolveLaunchSshTarget auto-forwards SSH port for USB ADB without LAN IP',
     sshUser: 'root',
     sshPort: 2222,
   };
-  const noLanContainer = {
+  const lanIpContainer = {
     id: 'main',
     isDefault: true,
     enabled: true,
@@ -139,31 +144,126 @@ test('resolveLaunchSshTarget auto-forwards SSH port for USB ADB without LAN IP',
     sshEnabled: true,
     sshListenAddr: '0.0.0.0',
     sshPort: 2222,
-    primaryIpv4: '0.0.0.0',
+    primaryIpv4: '192.0.2.10',
     hostBridge: true,
     hostRuntime: false,
+    initMode: 'systemd',
+    defaultUser: 'ubuntu',
+    uidMapStart: 200000,
+    uidMapCount: 65536,
     uptimeMs: 1000,
     restartCount: 0,
     activeLeases: 0,
     disk: { imageExists: true, imageAllocatedBytes: 0, imageVirtualBytes: 0 },
   };
-  const resolved = await resolveLaunchSshTarget(adbDevice, noLanContainer);
+  const resolved = await resolveLaunchSshTarget(adbDevice, lanIpContainer);
+  assert.equal(resolved.target.user, 'ubuntu');
   assert.equal(resolved.target.host, '127.0.0.1');
   assert.ok(resolved.forwardedLocalPort && resolved.forwardedLocalPort > 0);
   assert.equal(resolved.target.port, resolved.forwardedLocalPort);
+
+  const lanDevice = {
+    ...adbDevice,
+    id: 'lan-1',
+    kind: 'lan',
+    serial: undefined,
+    host: '192.0.2.10',
+  };
+  const lanResolved = await resolveLaunchSshTarget(lanDevice, lanIpContainer);
+  assert.equal(lanResolved.forwardedLocalPort, undefined);
+  assert.equal(lanResolved.target.host, '192.0.2.10');
+  assert.equal(lanResolved.target.port, 2222);
 });
 
-test('passthrough helpers manage L5 diagnostic mounts and char devices without losing custom mounts', () => {
+test('passthrough helpers manage kernel diagnostic mounts and char devices without losing custom mounts', () => {
   const custom = [{ hostPath: '/sdcard/Download', containerPath: '/mnt/dl', readOnly: false }];
-  const withL5 = toggleL5DiagMounts(custom, true);
-  assert.equal(hasL5DiagMounts(withL5), true);
-  assert.deepEqual(getCustomMounts(withL5), custom);
+  const withDiag = toggleKernelDiagMounts(custom, true);
+  assert.equal(hasKernelDiagMounts(withDiag), true);
+  assert.deepEqual(getCustomMounts(withDiag), custom);
 
-  const withoutL5 = toggleL5DiagMounts(withL5, false);
-  assert.equal(hasL5DiagMounts(withoutL5), false);
-  assert.deepEqual(withoutL5, custom);
+  const withoutDiag = toggleKernelDiagMounts(withDiag, false);
+  assert.equal(hasKernelDiagMounts(withoutDiag), false);
+  assert.deepEqual(withoutDiag, custom);
 
   const devs = toggleCharDev(['uinput'], 'net/tun', true);
   assert.deepEqual(devs, ['uinput', 'net/tun']);
   assert.deepEqual(toggleCharDev(devs, 'uinput', false), ['net/tun']);
+});
+
+test('clone install workflow validates sshPort and forwards valid port even when enableSsh is false', () => {
+  const existing = [
+    {
+      id: 'main',
+      isDefault: true,
+      enabled: true,
+      autoStart: true,
+      phase: 'running',
+      mounted: true,
+      mountDir: '/data/local/strata/containers/main/mnt',
+      imagePath: '/data/local/strata/containers/main/rootfs.img',
+      loopDevices: [],
+      hostname: 'main',
+      sshEnabled: true,
+      sshListenAddr: '0.0.0.0',
+      sshPort: 2222,
+      primaryIpv4: '0.0.0.0',
+      hostBridge: true,
+      hostRuntime: false,
+      initMode: 'systemd',
+      defaultUser: 'ubuntu',
+      uidMapStart: 200000,
+      uidMapCount: 65536,
+      uptimeMs: 1000,
+      restartCount: 0,
+      activeLeases: 0,
+      disk: { imageExists: true, imageAllocatedBytes: 0, imageVirtualBytes: 0 },
+    },
+  ];
+
+  assert.equal(validateInstallSshPort('clone', false, '2223', existing), null);
+  assert.match(validateInstallSshPort('clone', false, '2222', existing) ?? '', /2222/);
+  assert.match(validateInstallSshPort('clone', false, '80', existing) ?? '', /1024～65535/);
+  assert.equal(validateInstallSshPort('clone', false, '', existing), null);
+  assert.equal(validateInstallSshPort('online', false, '80', existing), null);
+
+  assert.deepEqual(buildCloneContainerParams('main', 'main-copy', '', '2223'), {
+    sourceId: 'main',
+    targetId: 'main-copy',
+    hostname: 'main-copy',
+    sshPort: 2223,
+  });
+  assert.deepEqual(buildCloneContainerParams('main', 'main-copy', 'custom-host', ''), {
+    sourceId: 'main',
+    targetId: 'main-copy',
+    hostname: 'custom-host',
+  });
+});
+
+test('sshKeyUtils deduplicates identical key material across local and WSL sources', () => {
+  const blob = 'AAAAC3NzaC1lZDI1NTE5AAAAISharedKeyBlob123456';
+  assert.equal(canonicalPubkeyMaterial(`  ssh-ed25519   ${blob}  user@pc `), `ssh-ed25519 ${blob}`);
+  const deduped = deduplicateLocalSshKeys([
+    {
+      filename: 'id_ed25519.pub',
+      path: '/home/user/.ssh/id_ed25519.pub',
+      algorithm: 'ED25519',
+      comment: 'user@pc',
+      publicKey: `ssh-ed25519 ${blob} user@pc`,
+      recommended: true,
+      source: '本机',
+      sources: ['本机'],
+    },
+    {
+      filename: 'id_ed25519.pub',
+      path: '\\\\wsl.localhost\\DistroA\\home\\dev\\.ssh\\id_ed25519.pub',
+      algorithm: 'ED25519',
+      comment: 'dev@wsl',
+      publicKey: `ssh-ed25519 ${blob} dev@wsl`,
+      recommended: false,
+      source: 'WSL (DistroA)',
+      sources: ['WSL (DistroA)'],
+    },
+  ]);
+  assert.equal(deduped.length, 1);
+  assert.deepEqual(deduped[0].sources, ['本机', 'WSL (DistroA)']);
 });

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use strata_protocol::rpc::{InstalledToolItem, ToolGroupKind, ToolInstallSource, ToolManagerKind};
 
-use crate::tools::catalog::classify_mise_tool_group;
+use crate::tools::classify::classify_mise_tool_group;
 use crate::tools::discovery::classify_source;
 
 pub(super) fn parse_mise_ls_json(
@@ -125,7 +125,11 @@ pub(super) fn parse_uv_python_list_json(raw: &str) -> Vec<InstalledToolItem> {
         let Some(path) = entry.get("path").and_then(Value::as_str) else {
             continue;
         };
-        if !seen_paths.insert(path.to_owned()) {
+        if entry.get("symlink").is_some_and(|v| !v.is_null()) {
+            continue;
+        }
+        let source = classify_source(path);
+        if source == ToolInstallSource::System || !seen_paths.insert(path.to_owned()) {
             continue;
         }
         let version = entry
@@ -142,7 +146,6 @@ pub(super) fn parse_uv_python_list_json(raw: &str) -> Vec<InstalledToolItem> {
         } else {
             impl_name.to_ascii_lowercase()
         };
-        let source = classify_source(path);
         out.push(InstalledToolItem {
             id: format!("uv-python:{impl_name}@{version}:{path}"),
             name: tool_name,

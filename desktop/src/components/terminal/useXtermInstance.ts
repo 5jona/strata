@@ -10,7 +10,11 @@ import {
   type TerminalKeybindingHandlers,
 } from './terminalKeybindings.ts';
 import { openExternalUrl, writeClipboardText } from './terminalPlatform.ts';
-import { TERMINAL_FONT_FAMILY, type TerminalPrefs } from './terminalPrefs.ts';
+import {
+  resolveEffectiveRenderer,
+  TERMINAL_FONT_FAMILY,
+  type TerminalPrefs,
+} from './terminalPrefs.ts';
 import type { ResolvedTerminalTheme } from './terminalThemes.ts';
 
 export interface HoverLinkState {
@@ -113,11 +117,14 @@ export function useXtermInstance(options: UseXtermInstanceOptions) {
 
     const term = new Terminal({
       allowProposedApi: true,
+      allowTransparency: initialPrefs.translucentGlass,
       cursorBlink: initialPrefs.cursorBlink,
       cursorStyle: initialPrefs.cursorStyle,
       fontSize: initialPrefs.fontSize,
       lineHeight: initialPrefs.lineHeight,
       fontFamily: TERMINAL_FONT_FAMILY,
+      fontWeight: 'normal',
+      fontWeightBold: 'bold',
       scrollback: 10000,
       minimumContrastRatio: 4.5,
       customGlyphs: true,
@@ -148,7 +155,7 @@ export function useXtermInstance(options: UseXtermInstanceOptions) {
     termRef.current = term;
     fitRef.current = fit;
     searchRef.current = search;
-    attachWebgl(term, initialPrefs.renderer);
+    attachWebgl(term, resolveEffectiveRenderer(initialPrefs));
 
     term.attachCustomKeyEventHandler(
       createTerminalKeyEventHandler(term, () => optsRef.current.getKeyHandlers()),
@@ -196,20 +203,26 @@ export function useXtermInstance(options: UseXtermInstanceOptions) {
     });
     ro.observe(host);
 
-    // Re-measure glyphs after bundled Maple Mono NF CN finishes loading
+    // Re-measure cell metrics and refresh atlas after bundled Maple Mono NF CN loads
     let cancelled = false;
-    void document.fonts?.ready.then(() => {
-      if (!cancelled && termRef.current === term) {
-        term.clearTextureAtlas();
-        safeFit();
-      }
-    });
+    const refreshFontMetrics = () => {
+      if (cancelled || termRef.current !== term) return;
+      const currentFont = term.options.fontFamily ?? TERMINAL_FONT_FAMILY;
+      term.options.fontFamily = `${currentFont}, monospace`;
+      term.options.fontFamily = currentFont;
+      term.clearTextureAtlas();
+      safeFit();
+    };
+    const fontSet = document.fonts;
+    void fontSet?.ready.then(refreshFontMetrics);
+    fontSet?.addEventListener?.('loadingdone', refreshFontMetrics);
 
     safeFit();
     optsRef.current.onReady();
 
     return () => {
       cancelled = true;
+      fontSet?.removeEventListener?.('loadingdone', refreshFontMetrics);
       if (debounceTimer) clearTimeout(debounceTimer);
       if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
@@ -248,11 +261,19 @@ export function useXtermInstance(options: UseXtermInstanceOptions) {
     safeFit,
   ]);
 
-  // Toggle WebGL2 <-> DOM renderer cleanly on user preference change
+  // Sync transparency before toggling WebGL2 <-> DOM renderer
   useEffect(() => {
     const term = termRef.current;
-    if (term) attachWebgl(term, prefs.renderer);
-  }, [attachWebgl, prefs.renderer]);
+    if (!term) return;
+    term.options.allowTransparency = prefs.translucentGlass;
+    attachWebgl(
+      term,
+      resolveEffectiveRenderer({
+        renderer: prefs.renderer,
+        translucentGlass: prefs.translucentGlass,
+      }),
+    );
+  }, [attachWebgl, prefs.renderer, prefs.translucentGlass]);
 
   // Re-fit and focus on tab/pane activation
   useEffect(() => {

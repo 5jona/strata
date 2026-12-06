@@ -6,6 +6,7 @@ use serde_json::Value;
 use strata_protocol::rpc::{ToolManagerKind, ToolUseScope, ToolVersionOption};
 
 use crate::error::{DaemonError, DaemonResult};
+use crate::tools::discovery::LiveToolBins;
 
 const MAX_VERSION_OPTIONS: usize = 120;
 
@@ -15,20 +16,20 @@ pub(super) fn build_use_command(
     version: &str,
     scope: Option<ToolUseScope>,
     config_path: Option<&str>,
-    mise_bin: Option<&str>,
-    uv_bin: Option<&str>,
+    bins: &LiveToolBins,
+    user_home: &str,
 ) -> DaemonResult<Vec<String>> {
     match manager {
         ToolManagerKind::Mise => {
-            let bin = mise_bin.unwrap_or("mise").to_owned();
+            let bin = bins.mise.as_deref().unwrap_or("mise").to_owned();
             let spec = format!("{name}@{version}");
             let mut cmd = vec![bin, "use".to_owned(), "--yes".to_owned()];
             if let Some(path) = config_path {
                 cmd.push("--path".to_owned());
                 cmd.push(path.to_owned());
-            } else if scope == Some(ToolUseScope::Workspace) {
+            } else if scope == Some(ToolUseScope::Home) {
                 cmd.push("--path".to_owned());
-                cmd.push("/workspace/mise.toml".to_owned());
+                cmd.push(format!("{}/mise.toml", user_home.trim_end_matches('/')));
             } else {
                 cmd.push("-g".to_owned());
             }
@@ -36,17 +37,17 @@ pub(super) fn build_use_command(
             Ok(cmd)
         }
         ToolManagerKind::Uv => {
-            let bin = uv_bin.unwrap_or("uv").to_owned();
+            let bin = bins.uv.as_deref().unwrap_or("uv").to_owned();
             if name == "python" || name.starts_with("python") {
-                let scope_tag = if scope == Some(ToolUseScope::Workspace) {
-                    "workspace"
+                let scope_tag = if scope == Some(ToolUseScope::Home) {
+                    "home"
                 } else {
                     "global"
                 };
                 Ok(vec![
                     "/bin/sh".to_owned(),
                     "-c".to_owned(),
-                    "set -eu; uv_bin=$1; ver=$2; scope=$3; \"$uv_bin\" python install \"$ver\"; if [ \"$scope\" = \"workspace\" ]; then cd /workspace && \"$uv_bin\" python pin \"$ver\"; else \"$uv_bin\" python pin --global \"$ver\"; fi".to_owned(),
+                    "set -eu; uv_bin=$1; ver=$2; scope=$3; \"$uv_bin\" python install \"$ver\"; if [ \"$scope\" = \"home\" ]; then cd \"${HOME:-/root}\" && \"$uv_bin\" python pin \"$ver\"; else \"$uv_bin\" python pin --global \"$ver\"; fi".to_owned(),
                     "strata-uv-use".to_owned(),
                     bin,
                     version.to_owned(),
@@ -262,25 +263,29 @@ mod tests {
     }
 
     #[test]
-    fn build_use_command_supports_global_workspace_and_custom_path() {
+    fn build_use_command_supports_global_home_and_custom_path() {
+        let bins = LiveToolBins {
+            mise: Some("/home/ubuntu/.local/bin/mise".to_owned()),
+            uv: None,
+        };
         let cmd = build_use_command(
             ToolManagerKind::Mise,
             "python",
             "3.12.9",
-            Some(ToolUseScope::Workspace),
+            Some(ToolUseScope::Home),
             None,
-            Some("/root/.local/bin/mise"),
-            None,
+            &bins,
+            "/home/ubuntu",
         )
-        .expect("workspace use");
+        .expect("home use");
         assert_eq!(
             cmd,
             vec![
-                "/root/.local/bin/mise",
+                "/home/ubuntu/.local/bin/mise",
                 "use",
                 "--yes",
                 "--path",
-                "/workspace/mise.toml",
+                "/home/ubuntu/mise.toml",
                 "python@3.12.9"
             ]
         );

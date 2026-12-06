@@ -51,20 +51,18 @@ export function LocalImportDropzone({
       <div className="flex flex-col items-center gap-1">
         <div className="flex flex-wrap items-center justify-center gap-2 text-sm font-medium text-[var(--text-primary)]">
           <span>
-            {selectedFile
-              ? selectedFile.name
-              : '拖拽 .tar.gz / .tar.xz / .tar.zst / .tar / .img / .img.gz 到此处'}
+            {selectedFile ? selectedFile.name : '拖拽系统压缩包或镜像文件 (.tar.* / .img) 到此处'}
           </span>
           {selectedFile && (
             <Badge variant={isRaw ? 'warning' : 'accent'}>
-              {isRaw ? '原始磁盘镜像' : 'RootFS 归档包'}
+              {isRaw ? '磁盘镜像' : '系统归档包'}
             </Badge>
           )}
         </div>
         <div className="text-xs text-[var(--text-secondary)]">
           {selectedFile
-            ? `文件大小 ${formatBytes(selectedFile.size)} · 流式直写，零临时文件占用`
-            : '归档包将自动创建 ext4 稀疏镜像；.img/.img.gz 将校验超级块并直接导入'}
+            ? `文件大小 ${formatBytes(selectedFile.size)}`
+            : '支持 .tar.gz / .tar.xz / .tar.zst / .tar / .img / .img.gz 格式，选择后将自动创建容器'}
         </div>
       </div>
       <label className="cursor-pointer">
@@ -77,8 +75,8 @@ export function LocalImportDropzone({
             if (file) onSelectFile(file);
           }}
         />
-        <span className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]">
-          选择本地镜像文件
+        <span className="inline-flex items-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]">
+          选择本地文件
         </span>
       </label>
       {uploadProgress && (
@@ -88,7 +86,7 @@ export function LocalImportDropzone({
             showValue
             label={
               awaitingServer
-                ? '文件已发送完毕，服务端正在解压与初始化容器（请留意上方进度）…'
+                ? '文件已上传完成，正在创建并初始化容器（请留意上方进度）…'
                 : `上传中 ${formatBytes(uploadProgress.loaded)} / ${formatBytes(uploadProgress.total)}`
             }
           />

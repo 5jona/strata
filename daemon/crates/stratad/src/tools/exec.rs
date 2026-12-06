@@ -14,6 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 use crate::error::{DaemonError, DaemonResult};
+use crate::tools::user_home::resolve_tool_user;
 
 pub(super) const MISE_MIRRORS_ENV_REL: &str = "etc/strata/mise/mirrors.env";
 pub(super) const MISE_SECRETS_ENV_REL: &str = "etc/strata/mise/secrets.env";
@@ -111,7 +112,7 @@ pub(super) fn load_container_tool_env_from_mount(mount_dir: &Path) -> BTreeMap<S
     load_container_tool_env_from_root(&root)
 }
 
-/// Runs a short read-only/utility command inside a running container and captures bounded output.
+/// Runs a short utility command inside a running container as its default user.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_container_command_bounded(
     self_exe: &Path,
@@ -122,16 +123,47 @@ pub(super) async fn run_container_command_bounded(
     env: BTreeMap<String, String>,
     timeout: Duration,
 ) -> DaemonResult<ExecOutput> {
+    let user = resolve_tool_user(cfg);
+    run_container_command_as_user(
+        self_exe,
+        container_id,
+        ns_pid,
+        cfg,
+        user,
+        command,
+        env,
+        timeout,
+    )
+    .await
+}
+
+/// Runs a bounded command inside a running container under an explicit container username.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_container_command_as_user(
+    self_exe: &Path,
+    container_id: &str,
+    ns_pid: u32,
+    cfg: &ContainerConfig,
+    user: &str,
+    command: Vec<String>,
+    env: BTreeMap<String, String>,
+    timeout: Duration,
+) -> DaemonResult<ExecOutput> {
     let spec = EnterSpec {
         container_id: container_id.to_owned(),
         ns_pid,
         cap_profile: cfg.cap_profile(),
+        init_mode: cfg.init_mode,
+        in_user_ns: !cfg.host_runtime,
+        user: Some(user.to_owned()),
         command,
         workdir: None,
         term: Some("dumb".to_owned()),
         env,
         pty_ctty: false,
         new_session: false,
+        pty_cols: None,
+        pty_rows: None,
     };
 
     let spec_fd = spec_pipe::create_spec_pipe(&spec)?;

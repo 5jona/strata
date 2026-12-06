@@ -1,7 +1,5 @@
 import type {
-  ToolsBootstrapParams,
   ToolsCacheCleanParams,
-  ToolsCatalogParams,
   ToolsConfigGetParams,
   ToolsConfigSetParams,
   ToolsInstallParams,
@@ -12,11 +10,6 @@ import type {
   ToolsVersionsParams,
 } from '../types/protocol.ts';
 import { STRATA_EVENTS, StrataRpcError } from '../types/rpc.ts';
-import {
-  MOCK_MISE_REGISTRY_EXTRAS,
-  MOCK_TOOL_BUNDLES,
-  MOCK_TOOL_CATALOG,
-} from './mockCatalogData.ts';
 import { type MockRuntimeContext, requireMockContainer } from './mockHandlers.ts';
 import {
   applyMockToolInstall,
@@ -27,20 +20,14 @@ import {
   splitMockToolSpec,
 } from './mockTaskHandlers.ts';
 import type { MockToolsState } from './mockToolsInitialState.ts';
-import { applyMockMirrorPreset, applyMockToolsConfigSet } from './mockToolsInitialState.ts';
+import { applyMockToolsConfigSet } from './mockToolsInitialState.ts';
 
-const FORBIDDEN_PACKAGES = new Set([
-  'openssh',
-  'openssh-server',
-  'openssh-sftp-server-privsep',
-  'sshd',
-  'sudo',
-  'policykit-1',
-]);
 const PROTECTED_PACKAGES = new Set([
-  'dropbear',
-  'dropbear-bin',
+  'systemd',
+  'openssh-server',
   'openssh-sftp-server',
+  'sudo',
+  'iproute2',
   'ca-certificates',
   'libc6',
   'bash',
@@ -73,27 +60,6 @@ export function handleMockToolsRpc(
         miseAvailable: rec.tools.status.mise.installed,
         uvAvailable: rec.tools.status.uv.installed,
         items,
-      };
-    }
-    case 'tools.catalog': {
-      const params = p as unknown as ToolsCatalogParams;
-      const rec = requireMockContainer(ctx.dataset, params.container);
-      const q = params.query?.trim().toLowerCase() ?? '';
-      const pool = q ? [...MOCK_TOOL_CATALOG, ...MOCK_MISE_REGISTRY_EXTRAS] : MOCK_TOOL_CATALOG;
-      const entries = pool.filter(
-        (e) =>
-          (!params.group || e.group === params.group) &&
-          (!q ||
-            e.id.toLowerCase().includes(q) ||
-            e.name.toLowerCase().includes(q) ||
-            e.summary.toLowerCase().includes(q) ||
-            e.tags.some((t) => t.toLowerCase().includes(q))),
-      );
-      return {
-        container: rec.snapshot.id,
-        registryAvailable: rec.tools.status.mise.installed,
-        entries,
-        bundles: MOCK_TOOL_BUNDLES,
       };
     }
     case 'tools.configGet': {
@@ -133,9 +99,9 @@ export function handleMockToolsRpc(
       const rec = requireMockContainer(ctx.dataset, params.container);
       const targetCfg =
         params.configPath ||
-        (params.scope === 'workspace'
-          ? '/workspace/mise.toml'
-          : (rec.tools.config.configPath ?? '/root/.config/mise/config.toml'));
+        (params.scope === 'home'
+          ? '/home/ubuntu/mise.toml'
+          : (rec.tools.config.configPath ?? '/home/ubuntu/.config/mise/config.toml'));
       return launchMockTask(
         ctx,
         tasks,
@@ -149,34 +115,10 @@ export function handleMockToolsRpc(
         () => applyMockToolUse(rec, params, targetCfg),
       );
     }
-    case 'tools.bootstrap': {
-      const params = p as unknown as ToolsBootstrapParams;
-      const rec = requireMockContainer(ctx.dataset, params.container);
-      const profile = params.profile ?? 'dev';
-      if (params.mirrorPreset) applyMockMirrorPreset(rec.tools.config, params.mirrorPreset);
-      return launchMockTask(
-        ctx,
-        tasks,
-        rec.snapshot.id,
-        ['tools', 'bootstrap', profile],
-        [`[bootstrap] profile=${profile}`, '[bootstrap] mise & uv ready'],
-        'bootstrap_completed',
-        () => {
-          rec.tools.status.mise.installed = true;
-          rec.tools.status.uv.installed = true;
-          rec.tools.status.layoutCompliant = true;
-        },
-      );
-    }
     case 'tools.install': {
       const params = p as unknown as ToolsInstallParams;
       const rec = requireMockContainer(ctx.dataset, params.container);
       if (!params.packages.length) throw new StrataRpcError(-32602, '安装列表不能为空');
-      for (const spec of params.packages) {
-        const [base] = splitMockToolSpec(spec.split('=')[0]?.trim().toLowerCase() ?? '');
-        if (FORBIDDEN_PACKAGES.has(base))
-          throw new StrataRpcError(-32602, `安全策略禁止安装 ${spec}`);
-      }
       return launchMockTask(
         ctx,
         tasks,

@@ -1,7 +1,8 @@
-import type {
-  ContainerConfig,
-  ContainerJobProgressPayload,
-  ContainerStatusSnapshot,
+import {
+  type ContainerJobProgressPayload,
+  type ContainerStatusSnapshot,
+  type InitMode,
+  STRATA_PROTOCOL,
 } from '../types/protocol.ts';
 import {
   STRATA_EVENTS,
@@ -9,6 +10,7 @@ import {
   type StrataDesktopEventName,
   StrataRpcError,
 } from '../types/rpc.ts';
+import { allocateNextUidMapStart } from './mockContainerPatch.ts';
 import type { MockContainerRecord, MockDeviceDataset } from './mockData.ts';
 
 export interface MockRuntimeContext {
@@ -65,9 +67,11 @@ export interface RegisterMockContainerOpts {
   setDefault: boolean;
   hostBridge: boolean;
   extraCharDevs?: string[];
-  l5DiagnosticMounts: boolean;
+  kernelDiagnosticMounts: boolean;
   syncAndroidDns: boolean;
   noatime: boolean;
+  initMode?: InitMode;
+  defaultUser?: string;
 }
 
 export function registerNewMockContainer(
@@ -82,6 +86,10 @@ export function registerNewMockContainer(
   }
   const effectivePort = opts.enableSsh ? (opts.sshPort ?? 2224) : 0;
   const hostname = opts.hostname?.trim() || opts.id;
+  const initMode: InitMode = opts.initMode ?? 'systemd';
+  const defaultUser = opts.defaultUser?.trim() || STRATA_PROTOCOL.DEFAULT_CONTAINER_USER;
+  const uidMapStart = allocateNextUidMapStart(ctx.dataset);
+  const uidMapCount = STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT;
   Object.assign(base.snapshot, {
     id: opts.id,
     isDefault: opts.setDefault,
@@ -92,6 +100,10 @@ export function registerNewMockContainer(
     sshEnabled: opts.enableSsh,
     sshPort: effectivePort,
     hostBridge: opts.hostBridge,
+    initMode,
+    defaultUser,
+    uidMapStart,
+    uidMapCount,
     disk: {
       imageExists: true,
       imageAllocatedBytes: 420 * 1024 * 1024,
@@ -104,9 +116,13 @@ export function registerNewMockContainer(
     hostBridge: opts.hostBridge,
     syncAndroidDns: opts.syncAndroidDns,
     noatime: opts.noatime,
+    initMode,
+    defaultUser,
+    uidMapStart,
+    uidMapCount,
     extraCharDevs: opts.extraCharDevs ?? (opts.hostBridge ? ['uinput'] : []),
     services: [],
-    extraMounts: opts.l5DiagnosticMounts
+    extraMounts: opts.kernelDiagnosticMounts
       ? ['/sys/fs/pstore', '/sys/kernel/tracing', '/sys/fs/bpf'].map((p) => ({
           hostPath: p,
           containerPath: p,
@@ -192,89 +208,17 @@ export function startMockCreateJob(ctx: MockRuntimeContext, p: Record<string, un
           setDefault: Boolean(p.setDefault),
           hostBridge: p.hostBridge !== false,
           ...(Array.isArray(p.extraCharDevs) ? { extraCharDevs: p.extraCharDevs.map(String) } : {}),
-          l5DiagnosticMounts: Boolean(p.l5DiagnosticMounts),
+          kernelDiagnosticMounts: Boolean(p.kernelDiagnosticMounts),
           syncAndroidDns: p.syncAndroidDns !== false,
           noatime: p.noatime !== false,
+          ...(p.initMode === 'systemd' || p.initMode === 'lightweight'
+            ? { initMode: p.initMode }
+            : {}),
+          ...(str(p.defaultUser) ? { defaultUser: str(p.defaultUser) } : {}),
         });
       }
       ctx.emit(STRATA_EVENTS.CONTAINER_JOB_PROGRESS, { ...job });
     });
   }
   return { jobId, container: id, kind: 'create' as const };
-}
-
-export function cloneMockContainer(
-  ctx: MockRuntimeContext,
-  sourceId: string,
-  targetId: string,
-  sshPort?: number,
-  hostname?: string,
-) {
-  const src = requireMockContainer(ctx.dataset, sourceId);
-  if (ctx.dataset.containers[targetId]) throw new StrataRpcError(-32026, `容器已存在: ${targetId}`);
-  const cloned = structuredClone(src);
-  const nextHostname = hostname ?? targetId;
-  const nextPort = sshPort ?? src.snapshot.sshPort + 1;
-  const imagePath = `/data/local/strata/containers/${targetId}/rootfs.img`;
-  Object.assign(cloned.snapshot, {
-    id: targetId,
-    isDefault: false,
-    phase: 'stopped',
-    mounted: false,
-    hostname: nextHostname,
-    sshPort: nextPort,
-    imagePath,
-  });
-  Object.assign(cloned.config, { hostname: nextHostname, imagePath });
-  cloned.config.ssh.port = nextPort;
-  ctx.dataset.containers[targetId] = cloned;
-  return {
-    sourceId,
-    targetId,
-    imagePath,
-    copiedBytes: cloned.snapshot.disk.imageAllocatedBytes,
-    virtualBytes: cloned.snapshot.disk.imageVirtualBytes,
-  };
-}
-
-export function patchMockContainerConfig(dataset: MockDeviceDataset, p: Record<string, unknown>) {
-  const rec = requireMockContainer(dataset, p.container as string | undefined);
-  for (const k of ['enabled', 'autoStart', 'hostBridge', 'hostRuntime'] as const) {
-    if (typeof p[k] === 'boolean') {
-      rec.config[k] = p[k];
-      rec.snapshot[k] = p[k];
-    }
-  }
-  if (typeof p.hostname === 'string') {
-    rec.config.hostname = p.hostname;
-    rec.snapshot.hostname = p.hostname;
-  }
-  if (typeof p.sshPort === 'number') {
-    rec.config.ssh.port = p.sshPort;
-    rec.snapshot.sshPort = p.sshPort;
-  }
-  if (typeof p.noatime === 'boolean') rec.config.noatime = p.noatime;
-  if (Array.isArray(p.extraCharDevs)) rec.config.extraCharDevs = p.extraCharDevs.map(String);
-  if (Array.isArray(p.extraMounts))
-    rec.config.extraMounts = p.extraMounts as ContainerConfig['extraMounts'];
-  return { container: rec.snapshot.id, config: rec.config };
-}
-
-export function deleteMockContainer(dataset: MockDeviceDataset, id: string, deleteImage: boolean) {
-  if (!dataset.containers[id]) throw new StrataRpcError(-32021, `容器不存在: ${id}`);
-  delete dataset.containers[id];
-  const remaining = Object.keys(dataset.containers);
-  const cleanup = {
-    drainedPids: 0,
-    unmountedPaths: 0,
-    detachedLoops: 0,
-    residualMounts: 0,
-    residualLoops: 0,
-  };
-  return {
-    container: id,
-    imageDeleted: deleteImage,
-    cleanup,
-    ...(remaining[0] ? { newDefaultContainer: remaining[0] } : {}),
-  };
 }

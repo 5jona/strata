@@ -71,17 +71,14 @@ test('desktop package obeys architecture invariants (no sideveil-sdk, no forbidd
   }
 });
 
-test('compiled Vite dist bundle preserves Pochita theme bootstrap and lazy terminal chunk', () => {
+test('compiled Vite dist bundle preserves theme bootstrap and lazy terminal chunk', () => {
   const distDir = path.join(DESKTOP_ROOT, 'dist');
   const htmlPath = path.join(distDir, 'index.html');
   assert.ok(fs.existsSync(htmlPath), `Missing built dist/index.html at ${htmlPath}`);
 
   const html = fs.readFileSync(htmlPath, 'utf8');
   assert.match(html, /<meta\s+name="color-scheme"\s+content="light dark"/i);
-  assert.ok(
-    html.includes('pochita:color-scheme'),
-    'dist/index.html missing theme bootstrap script',
-  );
+  assert.ok(html.includes('gojona:color-scheme'), 'dist/index.html missing theme bootstrap script');
 
   const assetsDir = path.join(distDir, 'assets');
   const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js'));

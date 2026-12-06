@@ -27,7 +27,7 @@ export function ContainersHeader({
         <div>
           <h1 className="text-lg font-semibold text-[var(--text-primary)]">容器 · {deviceLabel}</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            一键启停、打开终端或 VS Code 远程开发；展开卡片可执行空间回收、磁盘修复与透传设置
+            一键启停、打开终端或连接 VS Code；展开卡片可调整磁盘容量、克隆、备份与设置
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -75,7 +75,7 @@ export function ContainersEmptyState({
       <EmptyState
         icon={<Box className="size-10" />}
         title="开始创建你的第一个 Linux 容器"
-        description="从清华 TUNA 或 LinuxContainers 官方镜像站一键拉取 Ubuntu、Debian、Arch 等 ARM64 发行版，或拖拽导入本地镜像包。"
+        description="从镜像站一键安装 Ubuntu、Debian、Arch 等常见 Linux 系统，或导入本地系统镜像。"
         action={
           <Button size="sm" variant="primary" onClick={onNavigateInstall}>
             <Plus className="size-3.5" />

@@ -1,16 +1,13 @@
-//! Streaming mutation task orchestration (`bootstrap`, `install`, `uninstall`, `upgrade`).
+//! Streaming mutation task orchestration (`install`, `uninstall`, `upgrade`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use strata_protocol::EventEnvelope;
 use strata_protocol::rpc::{
-    TaskRunParams, TaskRunResult, ToolsBootstrapParams, ToolsBootstrapProfile,
-    ToolsConfigSetParams, ToolsInstallParams, ToolsStateChangedPayload, ToolsUninstallParams,
-    ToolsUpgradeParams, events,
+    TaskRunParams, TaskRunResult, ToolManagerKind, ToolsInstallParams, ToolsStateChangedPayload,
+    ToolsUninstallParams, ToolsUpgradeParams, events,
 };
-use strata_sys::mount;
-use strata_sys::rootfs_io::RootDir;
 use tokio::sync::OwnedMutexGuard;
 
 use crate::error::{DaemonError, DaemonResult};
@@ -18,57 +15,19 @@ use crate::sideveil_seam::{EventHub, PluginEventSink};
 use crate::task_runner::TaskRunOptions;
 use crate::tools::ToolsManager;
 use crate::tools::action_cmds::{
-    build_bootstrap_command, build_install_command, build_uninstall_command, build_upgrade_command,
+    build_install_command, build_uninstall_command, build_upgrade_command,
 };
-use crate::tools::catalog::profile_packages;
-use crate::tools::config::apply_config_update;
 use crate::tools::discovery::resolve_live_tool_bins;
 use crate::tools::exec::load_container_tool_env_from_mount;
+use crate::tools::user_home::{resolve_tool_home, resolve_tool_user};
 
 const TOOLS_TASK_TIMEOUT_SECS: u64 = 600;
 
-pub(super) async fn bootstrap(
-    tools: &ToolsManager,
-    params: ToolsBootstrapParams,
-) -> DaemonResult<TaskRunResult> {
-    let (container, _, cfg) = tools
-        .manager
-        .running_target(params.container.as_deref())
-        .await?;
-    let lock_guard = tools.try_acquire_write_lock(&container).await?;
-    let mount_dir = PathBuf::from(&cfg.mount_dir);
-
-    if let Some(preset) = params.mirror_preset {
-        let mdir = mount_dir.clone();
-        let cid = container.clone();
-        tokio::task::spawn_blocking(move || {
-            if mount::is_ext4_mounted(&mdir).unwrap_or(false)
-                && let Ok(root) = RootDir::open(&mdir)
-            {
-                apply_config_update(
-                    &cid,
-                    &root,
-                    ToolsConfigSetParams {
-                        mirror_preset: Some(preset),
-                        ..Default::default()
-                    },
-                )?;
-            }
-            Ok::<_, DaemonError>(())
-        })
-        .await
-        .map_err(|e| DaemonError::join("tools.bootstrap mirror preset", e))??;
+fn task_user_for_manager(manager: Option<ToolManagerKind>, default_user: &str) -> String {
+    match manager {
+        Some(ToolManagerKind::Mise | ToolManagerKind::Uv) => default_user.to_owned(),
+        _ => "root".to_owned(),
     }
-
-    let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
-        .await
-        .map_err(|e| DaemonError::join("tools.bootstrap env", e))?;
-
-    let profile = params.profile.unwrap_or(ToolsBootstrapProfile::Dev);
-    let (apt_pkgs, mise_pkgs) = profile_packages(profile);
-    let command = build_bootstrap_command(apt_pkgs, mise_pkgs);
-
-    launch_locked_task(tools, container, command, env, "bootstrap", lock_guard).await
 }
 
 pub(super) async fn install(
@@ -85,9 +44,14 @@ pub(super) async fn install(
         .await
         .map_err(|e| DaemonError::join("tools.install env", e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
+    let target_user = resolve_tool_user(&cfg);
     let command = build_install_command(params.manager, &params.packages, params.pin, &bins)?;
+    let run_user = task_user_for_manager(Some(params.manager), target_user);
 
-    launch_locked_task(tools, container, command, env, "install", lock_guard).await
+    launch_locked_task(
+        tools, container, command, env, "install", &run_user, lock_guard,
+    )
+    .await
 }
 
 pub(super) async fn uninstall(
@@ -105,8 +69,18 @@ pub(super) async fn uninstall(
         .map_err(|e| DaemonError::join("tools.uninstall env", e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
     let command = build_uninstall_command(params.manager, &params.packages, &bins)?;
+    let run_user = task_user_for_manager(Some(params.manager), resolve_tool_user(&cfg));
 
-    launch_locked_task(tools, container, command, env, "uninstall", lock_guard).await
+    launch_locked_task(
+        tools,
+        container,
+        command,
+        env,
+        "uninstall",
+        &run_user,
+        lock_guard,
+    )
+    .await
 }
 
 pub(super) async fn upgrade(
@@ -123,9 +97,22 @@ pub(super) async fn upgrade(
         .await
         .map_err(|e| DaemonError::join("tools.upgrade env", e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
-    let command = build_upgrade_command(params.manager, &params.packages, params.bump, &bins)?;
+    let target_user = resolve_tool_user(&cfg);
+    let target_home = resolve_tool_home(&cfg);
+    let command = build_upgrade_command(
+        params.manager,
+        &params.packages,
+        params.bump,
+        &bins,
+        target_user,
+        &target_home,
+    )?;
+    let run_user = task_user_for_manager(params.manager, target_user);
 
-    launch_locked_task(tools, container, command, env, "upgrade", lock_guard).await
+    launch_locked_task(
+        tools, container, command, env, "upgrade", &run_user, lock_guard,
+    )
+    .await
 }
 
 pub(super) async fn launch_locked_task(
@@ -134,6 +121,7 @@ pub(super) async fn launch_locked_task(
     command: Vec<String>,
     env: std::collections::BTreeMap<String, String>,
     action: &'static str,
+    run_user: &str,
     lock_guard: OwnedMutexGuard<()>,
 ) -> DaemonResult<TaskRunResult> {
     let hub = Arc::clone(&tools.event_hub);
@@ -155,6 +143,7 @@ pub(super) async fn launch_locked_task(
                 container: Some(container.clone()),
                 command,
                 cwd: None,
+                user: Some(run_user.to_owned()),
                 timeout_secs: Some(TOOLS_TASK_TIMEOUT_SECS),
             },
             TaskRunOptions {

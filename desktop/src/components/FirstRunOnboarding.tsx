@@ -13,7 +13,7 @@ export function FirstRunOnboarding({ scanningAdb, onOpenAdd, onScanAdb }: FirstR
     <div className="flex flex-1 items-center justify-center p-8">
       <Card className="flex w-full max-w-lg flex-col gap-4 p-6">
         <div className="flex items-center gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/15 text-[var(--accent)]">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)]/15 text-[var(--accent)]">
             <Smartphone className="size-6" />
           </div>
           <div>
@@ -25,7 +25,7 @@ export function FirstRunOnboarding({ scanningAdb, onOpenAdd, onScanAdb }: FirstR
             </p>
           </div>
         </div>
-        <ol className="flex flex-col gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3.5 text-xs leading-relaxed text-[var(--text-primary)]">
+        <ol className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-3.5 text-xs leading-relaxed text-[var(--text-primary)]">
           <li>
             <span className="font-semibold text-[var(--accent)]">1. 准备手机端：</span>
             在手机 KernelSU / Magisk 中安装并激活 Strata 模块。

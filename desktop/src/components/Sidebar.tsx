@@ -1,9 +1,7 @@
 import { Badge, Button, cn, ThemeSwitcher } from '@gojona/ui';
 import {
   Box,
-  Cpu,
   Layers,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -17,7 +15,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { ConnectionPhase } from '../hooks/useDesktopDevices.ts';
-import type { DeviceProfile, NavViewId } from '../types/device.ts';
+import type {
+  DeviceProfile,
+  NavViewId,
+  WindowMaterial,
+  WindowMaterialCapabilities,
+} from '../types/device.ts';
+import { WindowMaterialPicker } from './WindowMaterialPicker.tsx';
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -35,28 +39,16 @@ export interface SidebarProps {
   onRemoveDevice: (id: string) => void;
   onOpenAddDevice: () => void;
   onScanAdb: () => void;
+  windowMaterial?: WindowMaterial;
+  materialCapabilities?: WindowMaterialCapabilities;
+  onSelectWindowMaterial?: (material: WindowMaterial) => void;
 }
 
-const NAV_GROUPS: Array<{
-  title: string;
-  items: Array<{ id: NavViewId; label: string; icon: typeof Box }>;
-}> = [
-  {
-    title: '工作区',
-    items: [
-      { id: 'containers', label: '容器', icon: Box },
-      { id: 'terminal', label: '终端', icon: Terminal },
-      { id: 'services', label: '服务', icon: ServerCog },
-      { id: 'tools', label: '工具环境', icon: Wrench },
-    ],
-  },
-  {
-    title: '连接与运维',
-    items: [
-      { id: 'network', label: '网络与安全', icon: Network },
-      { id: 'logs', label: '日志与内核', icon: Cpu },
-    ],
-  },
+const NAV_ITEMS: Array<{ id: NavViewId; label: string; icon: typeof Box }> = [
+  { id: 'containers', label: '容器', icon: Box },
+  { id: 'terminal', label: '终端', icon: Terminal },
+  { id: 'tools', label: '工具', icon: Wrench },
+  { id: 'system', label: '连接与日志', icon: ServerCog },
 ];
 
 function connectionMeta(phase: ConnectionPhase): {
@@ -77,7 +69,7 @@ function connectionMeta(phase: ConnectionPhase): {
 
 /**
  * Collapsible desktop sidebar featuring multi-device switcher (with edit/token action)
- * and 2-group 6-item workspace navigation.
+ * and 4-item workspace navigation.
  */
 export function Sidebar({
   collapsed,
@@ -95,6 +87,9 @@ export function Sidebar({
   onRemoveDevice,
   onOpenAddDevice,
   onScanAdb,
+  windowMaterial = 'solid',
+  materialCapabilities,
+  onSelectWindowMaterial,
 }: SidebarProps) {
   const conn = connectionMeta(connectionPhase);
   const navDisabled = !activeDevice;
@@ -102,14 +97,14 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'flex h-full shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--surface-elevated)] transition-[width] duration-150',
+        'strata-sidebar flex h-full shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--surface-panel)] transition-[width] duration-150',
         collapsed ? 'w-[68px]' : 'w-[256px]',
       )}
     >
       {/* Brand header */}
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-3">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)]/15 text-[var(--accent)]">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)]/15 text-[var(--accent)]">
             <Layers className="size-4" />
           </div>
           {!collapsed && (
@@ -150,7 +145,7 @@ export function Sidebar({
                   <div
                     key={dev.id}
                     className={cn(
-                      'group flex items-center gap-1.5 rounded-lg border px-2 py-1.5 transition-colors',
+                      'group flex items-center gap-1.5 rounded-[var(--radius-control)] border px-2 py-1.5 transition-colors',
                       selected
                         ? 'border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--text-primary)]'
                         : 'border-transparent hover:bg-[var(--surface-card)] text-[var(--text-secondary)]',
@@ -232,64 +227,62 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Primary grouped navigation (6 items in 2 groups) */}
+      {/* Primary navigation (4 top-level items) */}
       <nav
-        className="flex flex-1 flex-col gap-3 overflow-y-auto p-2 strata-scroll"
+        className="flex flex-1 flex-col gap-1 overflow-y-auto p-2 strata-scroll"
         aria-label="主导航"
       >
         {!collapsed && navDisabled && (
-          <div className="rounded-lg border border-dashed border-[var(--border-hairline)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)]">
+          <div className="mb-1 rounded-[var(--radius-control)] border border-dashed border-[var(--border-hairline)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)]">
             连接 Android 设备后即可启用工作区功能
           </div>
         )}
-        {NAV_GROUPS.map((group) => (
-          <div key={group.title} className="flex flex-col gap-1">
-            {!collapsed && (
-              <div className="px-2.5 pt-0.5 text-[10px] font-semibold tracking-wider text-[var(--text-secondary)]/80 uppercase">
-                {group.title}
-              </div>
-            )}
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active =
-                activeView === item.id || (item.id === 'containers' && activeView === 'install');
-              const counter =
-                item.id === 'terminal' && terminalTabCount > 0
-                  ? terminalTabCount
-                  : item.id === 'services' && runningServiceCount > 0
-                    ? runningServiceCount
-                    : null;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={navDisabled}
-                  onClick={() => onSelectView(item.id)}
-                  title={collapsed ? item.label : undefined}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors',
-                    collapsed && 'justify-center px-0',
-                    navDisabled && 'cursor-not-allowed opacity-45',
-                    active && !navDisabled
-                      ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]',
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" />
-                  {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
-                  {!collapsed && counter !== null && !navDisabled && (
-                    <Badge variant={active ? 'accent' : 'neutral'}>{counter}</Badge>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active =
+            activeView === item.id || (item.id === 'containers' && activeView === 'install');
+          const counter =
+            item.id === 'terminal' && terminalTabCount > 0
+              ? terminalTabCount
+              : item.id === 'system' && runningServiceCount > 0
+                ? runningServiceCount
+                : null;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              disabled={navDisabled}
+              onClick={() => onSelectView(item.id)}
+              title={collapsed ? item.label : undefined}
+              className={cn(
+                'flex items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-2 text-xs font-medium transition-colors',
+                collapsed && 'justify-center px-0',
+                navDisabled && 'cursor-not-allowed opacity-65',
+                active && !navDisabled
+                  ? 'border border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                  : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <Icon className="size-4 shrink-0" />
+              {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
+              {!collapsed && counter !== null && !navDisabled && (
+                <Badge variant={active ? 'accent' : 'neutral'}>{counter}</Badge>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
-      {/* Footer theme controls */}
+      {/* Footer material & theme controls */}
       {!collapsed && (
-        <div className="border-t border-[var(--border-hairline)] p-2.5">
+        <div className="flex flex-col gap-2 border-t border-[var(--border-hairline)] p-2.5">
+          {materialCapabilities && onSelectWindowMaterial && (
+            <WindowMaterialPicker
+              material={windowMaterial}
+              capabilities={materialCapabilities}
+              onSelect={onSelectWindowMaterial}
+            />
+          )}
           <ThemeSwitcher compact />
         </div>
       )}

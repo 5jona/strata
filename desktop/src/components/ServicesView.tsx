@@ -24,7 +24,7 @@ export interface ServicesViewProps {
 }
 
 /**
- * First-class Managed Multi-Service Auto-Start control view synced with global selected container.
+ * Managed container background service view synced with global selected container.
  */
 export function ServicesView({
   transport,
@@ -121,12 +121,12 @@ export function ServicesView({
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-5 strata-scroll">
       <ContainerScopedHeader
-        title="托管后台服务"
-        subtitle="无需 systemd 即可守护容器常驻服务，支持开机自启、异常自动重启与日志追踪"
+        title="后台服务"
+        subtitle="管理容器内的常驻后台程序，支持开机自启、状态启停与运行日志查看"
         containers={containers}
         activeContainer={activeContainer}
         onSelectContainer={onSelectContainer}
-        stoppedDescription="你可以预先编辑自启服务配置；启动容器后即可立即启停服务或查看日志。"
+        stoppedDescription="你可以先配置服务项；启动容器后即可随时启停服务或查看日志。"
         onStartContainer={onStartContainer}
         extraActions={
           <>
@@ -157,15 +157,15 @@ export function ServicesView({
         <EmptyState
           icon={<ServerCog className="size-8" />}
           title="尚未创建容器"
-          description="请先在「容器」页面创建或导入一个 Linux 容器，再为它配置开机自启的后台服务。"
+          description="请先创建或导入一个容器，再为它添加后台服务。"
         />
       ) : (
         <>
           {services.length === 0 ? (
             <EmptyState
               icon={<ServerCog className="size-8" />}
-              title={`容器 ${activeId} 尚未配置托管服务`}
-              description="点击「添加服务」注册 RSSHub、Syncthing、Caddy 或自定义常驻脚本。"
+              title={`容器 ${activeId} 暂无后台服务`}
+              description="点击「添加服务」即可添加需要随容器运行的常驻程序。"
               action={
                 <Button
                   size="sm"
@@ -235,7 +235,7 @@ export function ServicesView({
                           autoStart: svc.autoStart,
                           restartPolicy: 'on-failure',
                           maxRestarts: 5,
-                          backoffMs: 2000,
+                          backoffMs: 3000,
                         },
                       );
                       setModalOpen(true);
@@ -275,7 +275,7 @@ export function ServicesView({
             onClose={() => setModalOpen(false)}
             onSubmit={async (spec) => {
               if (!transport) return;
-              await runServiceAction(spec.id, '保存托管服务', async () => {
+              await runServiceAction(spec.id, '保存后台服务', async () => {
                 await transport.invoke(STRATA_METHODS.SERVICE_UPSERT, {
                   container: activeId,
                   spec,

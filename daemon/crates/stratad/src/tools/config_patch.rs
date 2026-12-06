@@ -236,7 +236,7 @@ pub(super) fn is_ubuntu_os_release(os_rel: &str) -> bool {
     })
 }
 
-/// Updates APT main mirror URIs cleanly in `/etc/apt/sources.list*` without touching `99strata-sandbox`.
+/// Updates APT main mirror URIs cleanly in `/etc/apt/sources.list*`.
 pub(super) fn sync_apt_mirror_sources(root: &RootDir, mirror_url: Option<&str>) {
     let os_rel = read_root_utf8(root, "usr/lib/os-release")
         .or_else(|| read_root_utf8(root, "etc/os-release"))

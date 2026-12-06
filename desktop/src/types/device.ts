@@ -82,14 +82,33 @@ export interface SshTarget {
   alias?: string;
 }
 
-export type NavViewId =
-  | 'containers'
-  | 'tools'
-  | 'services'
-  | 'terminal'
-  | 'install'
-  | 'network'
-  | 'logs';
+export interface LocalSshPublicKey {
+  filename: string;
+  path: string;
+  algorithm: string;
+  comment: string;
+  publicKey: string;
+  recommended: boolean;
+  source?: string;
+  sources?: string[];
+}
+
+export interface SshConfigUpsertResult {
+  configPath: string;
+  hostAlias: string;
+  updatedExisting: boolean;
+}
+
+export type WindowMaterial = 'mica' | 'acrylic' | 'solid';
+
+export interface WindowMaterialCapabilities {
+  platform: 'windows' | 'macos' | 'linux' | string;
+  nativeGlassSupported: boolean;
+  defaultMaterial: WindowMaterial;
+  supportedMaterials: WindowMaterial[];
+}
+
+export type NavViewId = 'containers' | 'install' | 'terminal' | 'tools' | 'system';
 
 export interface TerminalTabSpec {
   id: string;
@@ -97,4 +116,64 @@ export interface TerminalTabSpec {
   containerId: string;
   title: string;
   sessionId?: string;
+}
+
+export interface CachedImageEntry {
+  key: string;
+  filename: string;
+  fileNameOnDisk: string;
+  downloadUrl: string;
+  sha256: string;
+  sizeBytes: number;
+  cachedAtMs: number;
+  distroId?: string;
+  os?: string;
+  release?: string;
+  arch?: string;
+}
+
+export interface ImageCacheSummary {
+  cacheDir: string;
+  totalBytes: number;
+  entries: CachedImageEntry[];
+}
+
+export interface ClearImageCacheResult {
+  removedEntries: number;
+  reclaimedBytes: number;
+}
+
+export interface InstallFromCacheRequest {
+  pcJobId: string;
+  baseUrl: string;
+  token: string;
+  containerId: string;
+  filename: string;
+  downloadUrl: string;
+  expectedSha256?: string;
+  expectedSizeBytes?: number;
+  distroId?: string;
+  os?: string;
+  release?: string;
+  arch?: string;
+  sizeMb: number;
+  hostname?: string;
+  enableSsh: boolean;
+  sshPort?: number;
+  sshPublicKeys: string[];
+  autoStart: boolean;
+  setDefault: boolean;
+  hostBridge: boolean;
+  extraCharDevs?: string[];
+  kernelDiagnosticMounts: boolean;
+  syncAndroidDns: boolean;
+  noatime: boolean;
+  initMode?: string;
+  defaultUser?: string;
+}
+
+export interface InstallFromCacheResult {
+  cacheHit: boolean;
+  entry: CachedImageEntry;
+  job: Record<string, unknown>;
 }

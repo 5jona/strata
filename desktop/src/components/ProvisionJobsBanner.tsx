@@ -1,6 +1,7 @@
 import { Badge, Button, Card, ProgressBar, StatusBanner } from '@gojona/ui';
 import { ArrowRight, RotateCcw, Terminal, Wrench, X, XCircle } from 'lucide-react';
 import type { StrataTransport } from '../transport/httpWsTransport.ts';
+import { tauriDeviceBridge } from '../transport/tauriBridge.ts';
 import type { ContainerJobProgressPayload } from '../types/protocol.ts';
 import { STRATA_METHODS } from '../types/rpc.ts';
 import { JOB_STAGE_LABELS } from './install/installHelpers.ts';
@@ -56,11 +57,15 @@ export function ProvisionJobsBanner({
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() =>
-                      void transport.invoke(STRATA_METHODS.CONTAINER_JOB_CANCEL, {
-                        jobId: job.jobId,
-                      })
-                    }
+                    onClick={() => {
+                      if (job.jobId.startsWith('pc-cache-')) {
+                        void tauriDeviceBridge.cancelImageCacheJob(job.jobId);
+                      } else {
+                        void transport.invoke(STRATA_METHODS.CONTAINER_JOB_CANCEL, {
+                          jobId: job.jobId,
+                        });
+                      }
+                    }}
                   >
                     <XCircle className="size-3.5" />
                     取消
@@ -99,7 +104,7 @@ export function ProvisionJobsBanner({
             )}
 
             {job.state === 'completed' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2">
                 <span className="text-xs text-[var(--text-secondary)]">
                   容器已就绪，可继续下一步操作：
                 </span>

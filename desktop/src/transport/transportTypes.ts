@@ -47,5 +47,6 @@ export interface StrataTransport {
   killPty(sessionId: string): Promise<void>;
   uploadImage(options: ImportUploadOptions): Promise<ContainerJobProgressPayload>;
   downloadExport(containerId: string, format: 'tar.gz' | 'img.gz'): Promise<void>;
+  getHttpEndpoint?(): { baseUrl: string; token: string } | null;
   dispose(): void;
 }

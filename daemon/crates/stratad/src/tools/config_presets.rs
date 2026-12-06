@@ -122,9 +122,7 @@ mod tests {
     use strata_protocol::rpc::{ToolMirrorPreset, ToolsConfigSetParams};
     use strata_sys::rootfs_io::RootDir;
 
-    use crate::tools::config::{
-        DEFAULT_XDG_MISE_CONFIG, apply_config_update, read_config_from_root,
-    };
+    use crate::tools::config::{apply_config_update, read_config_from_root_for_home};
 
     #[test]
     fn secret_token_is_written_0600_and_never_returned_plaintext() {
@@ -152,7 +150,8 @@ mod tests {
             std::fs::metadata(base.join("etc/strata/mise/secrets.env")).expect("secret meta");
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
 
-        let res = read_config_from_root("main", &root, None, Vec::new()).expect("read config");
+        let res = read_config_from_root_for_home("main", &root, "/root", None, Vec::new())
+            .expect("read config");
         assert!(res.has_github_token);
         assert_eq!(res.mirror_preset, ToolMirrorPreset::Tuna);
         assert_eq!(
@@ -161,7 +160,10 @@ mod tests {
         );
         assert_eq!(res.no_proxy.as_deref(), Some("localhost,127.0.0.1"));
         assert_eq!(res.jobs, 6);
-        assert_eq!(res.config_path.as_deref(), Some(DEFAULT_XDG_MISE_CONFIG));
+        assert_eq!(
+            res.config_path.as_deref(),
+            Some("/root/.config/mise/config.toml")
+        );
         let serialized = serde_json::to_string(&res).expect("serialize");
         assert!(!serialized.contains("ghp_supersecret1234"));
 
@@ -178,7 +180,8 @@ mod tests {
             },
         )
         .expect("apply merged toml");
-        let res2 = read_config_from_root("main", &root, None, Vec::new()).expect("read config2");
+        let res2 = read_config_from_root_for_home("main", &root, "/root", None, Vec::new())
+            .expect("read config2");
         assert_eq!(res2.jobs, 8);
         assert_eq!(
             res2.url_replacements.get("github.com").map(String::as_str),
@@ -208,7 +211,8 @@ mod tests {
         )
         .expect("apply");
 
-        let res = read_config_from_root("main", &root, None, Vec::new()).expect("read config");
+        let res = read_config_from_root_for_home("main", &root, "/root", None, Vec::new())
+            .expect("read config");
         assert_eq!(
             res.apt_mirror_url.as_deref(),
             Some("https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports")

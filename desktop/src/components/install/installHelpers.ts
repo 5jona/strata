@@ -1,9 +1,20 @@
-import type { ContainerStatusSnapshot } from '../../types/protocol.ts';
+import { type ContainerStatusSnapshot, STRATA_PROTOCOL } from '../../types/protocol.ts';
+import type { InstallFormValues } from './InstallConfigForm.tsx';
 
 export type InstallSourceMode = 'online' | 'url' | 'local' | 'clone';
 
 const CONTAINER_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const DEFAULT_USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 const SHA256_RE = /^[a-fA-F0-9]{64}$/;
+
+export function validateDefaultUserInput(raw: string): string | null {
+  const user = raw.trim();
+  if (!user) return '请输入默认登录用户名';
+  if (!DEFAULT_USER_RE.test(user)) {
+    return '用户名须以小写字母或下划线开头，仅含小写字母、数字、- 与 _（最多 32 位）';
+  }
+  return null;
+}
 
 export function validateContainerIdInput(
   raw: string,
@@ -36,6 +47,35 @@ export function validateSshPortInput(
     return `端口 ${num} 已被容器「${conflict.id}」占用`;
   }
   return null;
+}
+
+export function validateInstallSshPort(
+  sourceMode: InstallSourceMode,
+  enableSsh: boolean,
+  rawPort: string,
+  containers: ContainerStatusSnapshot[],
+): string | null {
+  const shouldValidate = enableSsh || (sourceMode === 'clone' && rawPort.trim() !== '');
+  return validateSshPortInput(shouldValidate, rawPort, containers);
+}
+
+export function buildCloneContainerParams(
+  sourceId: string,
+  targetId: string,
+  hostname: string,
+  rawSshPort: string,
+): { sourceId: string; targetId: string; hostname: string; sshPort?: number } {
+  const trimmedTarget = targetId.trim();
+  const trimmedPort = rawSshPort.trim();
+  const parsedPort = trimmedPort ? Number(trimmedPort) : Number.NaN;
+  return {
+    sourceId,
+    targetId: trimmedTarget,
+    hostname: hostname.trim() || trimmedTarget,
+    ...(Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535
+      ? { sshPort: parsedPort }
+      : {}),
+  };
 }
 
 export function validateHttpsUrlInput(raw: string, label: string): string | null {
@@ -97,16 +137,57 @@ export function isRawDiskImageFilename(filename: string): boolean {
 }
 
 export const JOB_STAGE_LABELS: Record<string, string> = {
-  resolving: '解析镜像源',
-  downloading: '下载 RootFS',
-  uploading: '流式上传文件',
-  importing: '接收镜像流',
-  formatting_ext4: '创建稀疏镜像',
-  writing_image: '写入磁盘镜像',
-  extracting: '解压 RootFS',
+  resolving: '准备镜像源',
+  downloading: '下载系统镜像',
+  uploading: '上传镜像文件',
+  importing: '导入系统镜像',
+  formatting_ext4: '初始化存储空间',
+  writing_image: '写入系统磁盘',
+  extracting: '解压系统文件',
   provisioning: '配置容器环境',
   completed: '已完成',
   done: '已完成',
   failed: '失败',
   cancelled: '已取消',
 };
+
+export function buildCommonInstallFields(form: InstallFormValues) {
+  const cid = form.containerId.trim();
+  return {
+    sizeMb: form.sizeGb * 1024,
+    hostname: form.hostname.trim() || cid,
+    enableSsh: form.enableSsh,
+    ...(form.enableSsh ? { sshPort: Number(form.sshPort) } : {}),
+    sshPublicKeys: form.enableSsh ? parsePublicKeysInput(form.sshPubKeysRaw) : [],
+    autoStart: form.autoStart,
+    setDefault: form.setDefault,
+    hostBridge: form.hostBridge,
+    extraCharDevs: form.extraCharDevs,
+    kernelDiagnosticMounts: form.kernelDiagnosticMounts,
+    syncAndroidDns: form.syncAndroidDns,
+    noatime: form.noatime,
+    initMode: form.initMode,
+    defaultUser: form.defaultUser.trim() || STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+  };
+}
+
+export function createInitialInstallForm(containers: ContainerStatusSnapshot[]): InstallFormValues {
+  const id = suggestContainerId('ubuntu-noble', containers);
+  return {
+    containerId: id,
+    hostname: id,
+    sizeGb: 16,
+    enableSsh: true,
+    sshPort: String(suggestAvailableSshPort(containers)),
+    sshPubKeysRaw: '',
+    autoStart: true,
+    setDefault: containers.length === 0,
+    hostBridge: true,
+    noatime: true,
+    kernelDiagnosticMounts: false,
+    syncAndroidDns: true,
+    extraCharDevs: [],
+    initMode: 'systemd',
+    defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+  };
+}

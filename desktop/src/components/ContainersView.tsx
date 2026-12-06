@@ -43,8 +43,6 @@ export function ContainersView({
   daemonStatus,
   containers,
   onSelectContainer,
-  servicesByContainer,
-  configsByContainer,
   loading,
   onRefresh,
   onOpenTerminal,
@@ -66,9 +64,6 @@ export function ContainersView({
       c.id.toLowerCase().includes(query.toLowerCase()) ||
       c.hostname.toLowerCase().includes(query.toLowerCase()),
   );
-  const totalRunningServices = Object.values(servicesByContainer)
-    .flat()
-    .filter((s) => s.status === 'running').length;
 
   const withBusy = async (id: string, label: string, fn: () => Promise<unknown>) => {
     setBusyId(id);
@@ -81,12 +76,16 @@ export function ContainersView({
   };
 
   const handleOpenVsCode = (c: ContainerStatusSnapshot) => {
-    void runAction('打开 VS Code 远程开发', async () => {
+    if (!c.sshEnabled) {
+      pushToast('请先在「容器设置」中开启 SSH 服务，再使用 VS Code 远程连接', 'info');
+      return;
+    }
+    void runAction('打开 VS Code 远程连接', async () => {
       const { target, forwardedLocalPort } = await resolveLaunchSshTarget(device, c);
       await tauriDeviceBridge.openVsCodeRemote(target);
       pushToast(
         forwardedLocalPort
-          ? `已建立 ADB SSH 转发 (127.0.0.1:${forwardedLocalPort}) 并拉起 VS Code`
+          ? `已建立本地端口转发 (127.0.0.1:${forwardedLocalPort}) 并拉起 VS Code`
           : `已调用 VS Code Remote-SSH (${c.id})`,
         'info',
       );
@@ -105,11 +104,7 @@ export function ContainersView({
         onNavigateInstall={onNavigateInstall}
       />
 
-      <ContainersKpiStrip
-        containers={containers}
-        runningServiceCount={totalRunningServices}
-        daemonStatus={daemonStatus}
-      />
+      <ContainersKpiStrip containers={containers} />
 
       {filtered.length === 0 && !loading ? (
         <ContainersEmptyState
@@ -120,9 +115,6 @@ export function ContainersView({
       ) : (
         <div className="flex flex-col gap-3">
           {filtered.map((c) => {
-            const svcs = servicesByContainer[c.id] ?? [];
-            const runningSvcs = svcs.filter((s) => s.status === 'running').length;
-            const cfg = configsByContainer[c.id];
             const isDefault = daemonStatus?.defaultContainer
               ? daemonStatus.defaultContainer === c.id
               : c.isDefault;
@@ -131,9 +123,6 @@ export function ContainersView({
                 key={c.id}
                 container={c}
                 isDefault={isDefault}
-                hasUinput={cfg ? cfg.extraCharDevs.includes('uinput') : undefined}
-                serviceCount={svcs.length}
-                runningServiceCount={runningSvcs}
                 expanded={expandedId === c.id}
                 busy={busyId === c.id}
                 onToggleExpand={() => setExpandedId((cur) => (cur === c.id ? null : c.id))}
@@ -152,9 +141,7 @@ export function ContainersView({
                     });
                     const clean = rep.residualMounts === 0 && rep.residualLoops === 0;
                     pushToast(
-                      clean
-                        ? `容器 ${c.id} 已安全停止`
-                        : `容器 ${c.id} 已停止（残留挂载 ${rep.residualMounts} / 回环 ${rep.residualLoops}）`,
+                      clean ? `容器 ${c.id} 已停止` : `容器 ${c.id} 已停止（仍有资源等待清理）`,
                       clean ? 'success' : 'warning',
                     );
                   })
@@ -176,54 +163,24 @@ export function ContainersView({
                 }}
                 onSetDefault={() =>
                   transport &&
-                  void withBusy(c.id, `设为默认调试容器 ${c.id}`, async () => {
+                  void withBusy(c.id, `设为默认容器 ${c.id}`, async () => {
                     await transport.invoke(STRATA_METHODS.CONTAINER_SET_DEFAULT, { id: c.id });
                     onSelectContainer(c.id);
-                    pushToast(`已将 ${c.id} 设为默认调试容器`, 'success');
-                  })
-                }
-                onCompact={() =>
-                  transport &&
-                  void withBusy(c.id, `回收磁盘空间 ${c.id}`, async () => {
-                    const res = await transport.invoke(STRATA_METHODS.CONTAINER_COMPACT, {
-                      container: c.id,
-                    });
-                    pushToast(`磁盘空间回收完成，释放 ${formatBytes(res.trimmedBytes)}`, 'success');
-                  })
-                }
-                onFsck={() =>
-                  transport &&
-                  void withBusy(c.id, `磁盘修复检查 ${c.id}`, async () => {
-                    const res = await transport.invoke(STRATA_METHODS.CONTAINER_FSCK, {
-                      container: c.id,
-                    });
-                    pushToast(
-                      res.exitCode <= 1
-                        ? '磁盘修复检查完成，文件系统正常'
-                        : `磁盘修复检查发现异常（退出码 ${res.exitCode}）`,
-                      res.exitCode <= 1 ? 'success' : 'warning',
-                    );
+                    pushToast(`已将 ${c.id} 设为默认容器`, 'success');
                   })
                 }
                 onResize={() => setModal({ kind: 'resize', container: c })}
                 onClone={() => setModal({ kind: 'clone', container: c })}
-                onExport={(format) => {
+                onExport={() => {
                   if (!transport) return;
                   void runAction(`导出 ${c.id}`, async () => {
-                    await transport.downloadExport(c.id, format);
-                    pushToast(`已开始下载 strata-${c.id}.${format}`, 'info');
+                    await transport.downloadExport(c.id, 'tar.gz');
+                    pushToast(`已开始下载 strata-${c.id}.tar.gz`, 'info');
                   });
                 }}
-                onSyncDns={() =>
-                  transport &&
-                  void withBusy(c.id, `同步 DNS ${c.id}`, async () => {
-                    await transport.invoke(STRATA_METHODS.CONTAINER_SYNC_DNS, { container: c.id });
-                    pushToast(`已将 Android DNS 同步至 ${c.id}`, 'success');
-                  })
-                }
                 onConfig={() => {
                   if (!transport) return;
-                  void runAction('读取容器配置', async () => {
+                  void runAction('读取容器设置', async () => {
                     const res = await transport.invoke(STRATA_METHODS.CONTAINER_CONFIG_GET, {
                       container: c.id,
                     });
@@ -243,9 +200,9 @@ export function ContainersView({
         onClose={() => setModal(null)}
         onResize={async (id, sizeMb) => {
           if (!transport) return;
-          await withBusy(id, '扩容镜像', async () => {
+          await withBusy(id, '扩容容器', async () => {
             const res = await transport.invoke(STRATA_METHODS.CONTAINER_RESIZE, { id, sizeMb });
-            pushToast(`镜像已扩容至 ${formatBytes(res.newBytes)}`, 'success');
+            pushToast(`容器空间已扩容至 ${formatBytes(res.newBytes)}`, 'success');
           });
         }}
         onClone={async (sourceId, targetId, sshPort, hostname) => {
@@ -277,13 +234,25 @@ export function ContainersView({
         open={configTarget !== null}
         container={configTarget?.container ?? null}
         config={configTarget?.config ?? null}
+        isDefault={
+          configTarget
+            ? daemonStatus?.defaultContainer
+              ? daemonStatus.defaultContainer === configTarget.container.id
+              : configTarget.container.isDefault
+            : false
+        }
         busy={busyId !== null}
         onClose={() => setConfigTarget(null)}
-        onSave={async (patch) => {
+        onSave={async (patch, setAsDefault) => {
           if (!transport) return;
-          await withBusy(patch.container ?? 'main', '保存容器配置', async () => {
+          const id = patch.container ?? 'main';
+          await withBusy(id, '保存容器设置', async () => {
             await transport.invoke(STRATA_METHODS.CONTAINER_CONFIG_PATCH, patch);
-            pushToast('容器配置已保存', 'success');
+            if (setAsDefault) {
+              await transport.invoke(STRATA_METHODS.CONTAINER_SET_DEFAULT, { id });
+              onSelectContainer(id);
+            }
+            pushToast('容器设置已保存', 'success');
           });
         }}
       />

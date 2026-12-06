@@ -18,7 +18,6 @@ export interface TerminalStatusStripProps {
   cols: number;
   rows: number;
   fontSize: number;
-  rendererKind: 'webgl2' | 'dom';
   backpressured?: boolean;
   canSplit: boolean;
   canExternalSsh: boolean;
@@ -46,7 +45,6 @@ export function TerminalStatusStrip({
   cols,
   rows,
   fontSize,
-  rendererKind,
   backpressured,
   canSplit,
   canExternalSsh,
@@ -61,8 +59,8 @@ export function TerminalStatusStrip({
   const statusInfo = STATUS_META[status];
 
   return (
-    <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 text-[11px] text-[var(--text-secondary)]">
-      {/* Left: connection dot, container + shell, dimensions, renderer */}
+    <div className="strata-terminal-bar flex h-7 shrink-0 items-center justify-between gap-2 border-t border-[var(--border-hairline)] px-3 text-[11px] text-[var(--text-secondary)]">
+      {/* Left: connection dot, container + shell, dimensions */}
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="flex shrink-0 items-center gap-1.5 font-medium text-[var(--text-primary)]">
           <span className={cn('size-2 rounded-full', statusInfo.dotClass)} />
@@ -83,12 +81,8 @@ export function TerminalStatusStrip({
           </span>
         )}
 
-        <span className="hidden rounded bg-[var(--surface-card)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] md:inline">
-          {rendererKind === 'webgl2' ? 'WebGL2' : 'DOM'}
-        </span>
-
         {backpressured && (
-          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500">
+          <span className="rounded-[var(--radius-control)] bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500">
             高负载缓冲中
           </span>
         )}
@@ -96,7 +90,7 @@ export function TerminalStatusStrip({
 
       {/* Right: font size controls, splits, search, appearance settings, external SSH */}
       <div className="flex shrink-0 items-center gap-1">
-        <div className="flex items-center rounded border border-[var(--border-hairline)] bg-[var(--surface-card)]">
+        <div className="flex items-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-card)]">
           <button
             type="button"
             title="缩小字号 (Ctrl+-)"
@@ -135,7 +129,7 @@ export function TerminalStatusStrip({
           aria-label="向右分屏"
           disabled={!canSplit}
           onClick={onSplitRight}
-          className="rounded p-1 hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)] disabled:opacity-35"
+          className="rounded-[var(--radius-control)] p-1 hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)] disabled:opacity-35"
         >
           <Columns2 className="size-3.5" />
         </button>
@@ -146,7 +140,7 @@ export function TerminalStatusStrip({
           aria-label="向下分屏"
           disabled={!canSplit}
           onClick={onSplitDown}
-          className="rounded p-1 hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)] disabled:opacity-35"
+          className="rounded-[var(--radius-control)] p-1 hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)] disabled:opacity-35"
         >
           <Rows2 className="size-3.5" />
         </button>
@@ -156,7 +150,7 @@ export function TerminalStatusStrip({
           title="查找内容 (Ctrl+Shift+F)"
           aria-label="查找内容"
           onClick={onToggleSearch}
-          className="rounded p-1 hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]"
+          className="rounded-[var(--radius-control)] p-1 hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]"
         >
           <Search className="size-3.5" />
         </button>
@@ -166,7 +160,7 @@ export function TerminalStatusStrip({
           title="终端外观与交互设置"
           aria-label="终端设置"
           onClick={onOpenSettings}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--surface-card)] hover:text-[var(--accent)]"
+          className="flex items-center gap-1 rounded-[var(--radius-control)] px-1.5 py-0.5 hover:bg-[var(--surface-card)] hover:text-[var(--accent)]"
         >
           <SlidersHorizontal className="size-3.5" />
           <span className="hidden sm:inline">外观</span>
@@ -178,7 +172,7 @@ export function TerminalStatusStrip({
           aria-label="外部终端 SSH"
           disabled={!canExternalSsh}
           onClick={onOpenExternalSsh}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--surface-card)] hover:text-[var(--accent)] disabled:opacity-35"
+          className="flex items-center gap-1 rounded-[var(--radius-control)] px-1.5 py-0.5 hover:bg-[var(--surface-card)] hover:text-[var(--accent)] disabled:opacity-35"
         >
           <ExternalLink className="size-3.5" />
           <span className="hidden md:inline">外部 SSH</span>

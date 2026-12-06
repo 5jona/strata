@@ -36,7 +36,7 @@ export function ContainerScopedHeader({
         </div>
         {containers.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-1">
+            <div className="flex items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-1">
               {containers.map((c) => (
                 <Button
                   key={c.id}

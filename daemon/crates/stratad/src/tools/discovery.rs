@@ -11,23 +11,7 @@ use strata_sys::rootfs_io::RootDir;
 
 use crate::tools::ToolsManager;
 use crate::tools::exec::run_container_command_bounded;
-
-pub(super) const MISE_CANDIDATES: &[&str] = &[
-    "/root/.local/bin/mise",
-    "/usr/local/bin/mise",
-    "/usr/bin/mise",
-    "/opt/strata/bin/mise",
-    "/root/.cargo/bin/mise",
-];
-
-pub(super) const UV_CANDIDATES: &[&str] = &[
-    "/root/.local/bin/uv",
-    "/root/.local/share/mise/shims/uv",
-    "/usr/local/bin/uv",
-    "/usr/bin/uv",
-    "/opt/strata/bin/uv",
-    "/root/.cargo/bin/uv",
-];
+use crate::tools::user_home::{default_mise_config_path, mise_bin_candidates, uv_bin_candidates};
 
 pub(super) const HOST_EXEC_CANDIDATES: &[&str] = &[
     "/usr/local/bin/host-exec",
@@ -68,8 +52,9 @@ probe() {
     printf 'BIN:%s|%s|%s\n' "$key" "$found" "$v"
   fi
 }
-probe mise mise /root/.local/bin/mise /usr/local/bin/mise /usr/bin/mise /opt/strata/bin/mise /root/.cargo/bin/mise
-probe uv uv /root/.local/bin/uv /root/.local/share/mise/shims/uv /usr/local/bin/uv /usr/bin/uv /opt/strata/bin/uv /root/.cargo/bin/uv
+h="${HOME:-/root}"
+probe mise mise "$h/.local/bin/mise" /usr/local/bin/mise /usr/bin/mise /opt/strata/bin/mise "$h/.cargo/bin/mise"
+probe uv uv "$h/.local/bin/uv" "$h/.local/share/mise/shims/uv" /usr/local/bin/uv /usr/bin/uv /opt/strata/bin/uv "$h/.cargo/bin/uv"
 probe apt-get apt-get /usr/bin/apt-get
 probe apk apk /sbin/apk /usr/sbin/apk
 probe pacman pacman /usr/bin/pacman
@@ -93,11 +78,12 @@ pub(super) fn classify_source(bin_path: &str) -> ToolInstallSource {
 }
 
 /// Finds the first existing candidate binary path inside an opened container rootfs.
-pub(super) fn find_bin_in_root(root: &RootDir, candidates: &[&str]) -> Option<String> {
-    for abs in candidates {
+pub(super) fn find_bin_in_root<S: AsRef<str>>(root: &RootDir, candidates: &[S]) -> Option<String> {
+    for cand in candidates {
+        let abs = cand.as_ref();
         let rel = abs.trim_start_matches('/');
         if root.open_file_ro_nofollow(Path::new(rel)).is_ok() {
-            return Some((*abs).to_owned());
+            return Some(abs.to_owned());
         }
     }
     None
@@ -116,9 +102,11 @@ pub(super) struct HostManagerPaths {
     pub(super) legacy_mise_installs: bool,
 }
 
-pub(super) fn discover_host_managers(root: &RootDir) -> HostManagerPaths {
-    let mise = find_bin_in_root(root, MISE_CANDIDATES);
-    let uv = find_bin_in_root(root, UV_CANDIDATES);
+pub(super) fn discover_host_managers(root: &RootDir, user_home: &str) -> HostManagerPaths {
+    let mise_cands = mise_bin_candidates(user_home);
+    let uv_cands = uv_bin_candidates(user_home);
+    let mise = find_bin_in_root(root, &mise_cands);
+    let uv = find_bin_in_root(root, &uv_cands);
     let apt = find_bin_in_root(root, &["/usr/bin/apt-get"]);
     let host_exec = find_bin_in_root(root, HOST_EXEC_CANDIDATES);
     let strata_debug = find_bin_in_root(root, STRATA_DEBUG_CANDIDATES);
@@ -134,12 +122,9 @@ pub(super) fn discover_host_managers(root: &RootDir) -> HostManagerPaths {
         }
     }
 
+    let user_mise_cfg = default_mise_config_path(user_home);
     let mut config_paths = Vec::new();
-    for cand in [
-        "/root/.config/mise/config.toml",
-        "/etc/strata/mise/config.toml",
-        "/workspace/mise.toml",
-    ] {
+    for cand in [user_mise_cfg.as_str(), "/etc/strata/mise/config.toml"] {
         if root
             .open_file_ro_nofollow(Path::new(cand.trim_start_matches('/')))
             .is_ok()

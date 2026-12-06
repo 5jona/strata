@@ -88,7 +88,7 @@ export function TerminalSearchBar({
         : `${matchStats.index + 1} / ${matchStats.count}`;
 
   return (
-    <div className="strata-term-menu absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)]/95 p-1.5 shadow-lg backdrop-blur-md">
+    <div className="strata-term-menu absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--surface-card)]/95 p-1.5 shadow-lg backdrop-blur-md">
       <Search className="ml-1 size-3.5 shrink-0 text-[var(--text-secondary)]" />
       <Input
         mono
@@ -116,7 +116,7 @@ export function TerminalSearchBar({
         aria-pressed={options.caseSensitive}
         onClick={() => onOptionsChange({ caseSensitive: !options.caseSensitive })}
         className={cn(
-          'rounded p-1 transition-colors',
+          'rounded-[var(--radius-control)] p-1 transition-colors',
           options.caseSensitive
             ? 'bg-[var(--accent)]/20 text-[var(--accent)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]',
@@ -132,7 +132,7 @@ export function TerminalSearchBar({
         aria-pressed={options.wholeWord}
         onClick={() => onOptionsChange({ wholeWord: !options.wholeWord })}
         className={cn(
-          'rounded p-1 transition-colors',
+          'rounded-[var(--radius-control)] p-1 transition-colors',
           options.wholeWord
             ? 'bg-[var(--accent)]/20 text-[var(--accent)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]',
@@ -148,7 +148,7 @@ export function TerminalSearchBar({
         aria-pressed={options.regex}
         onClick={() => onOptionsChange({ regex: !options.regex })}
         className={cn(
-          'rounded p-1 transition-colors',
+          'rounded-[var(--radius-control)] p-1 transition-colors',
           options.regex
             ? 'bg-[var(--accent)]/20 text-[var(--accent)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]',
@@ -192,7 +192,7 @@ export function TerminalLinkTooltip({
   return (
     <div
       style={{ left: Math.min(x + 12, maxLeft), top: Math.max(8, y - 34) }}
-      className="pointer-events-none fixed z-40 max-w-xs truncate rounded-md border border-[var(--border-hairline)] bg-[var(--surface-card)]/95 px-2 py-1 text-[11px] text-[var(--text-primary)] shadow-md"
+      className="pointer-events-none fixed z-40 max-w-xs truncate rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-card)]/95 px-2 py-1 text-[11px] text-[var(--text-primary)] shadow-md"
     >
       <span className="mr-1.5 font-medium text-[var(--accent)]">
         {isMac ? '⌘+点击打开' : 'Ctrl+点击打开'}

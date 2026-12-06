@@ -138,15 +138,15 @@ export function createInitialToolsState(container: string, running: boolean): Mo
     'python = "3.12"',
   ].join('\n');
   const strataToml = '# /etc/strata/mise/config.toml\n[settings]\njobs = 4\n\n[tools]\n';
-  const configPaths = ['/root/.config/mise/config.toml', '/etc/strata/mise/config.toml'];
+  const configPaths = ['/home/ubuntu/.config/mise/config.toml', '/etc/strata/mise/config.toml'];
 
   return {
     status: {
       container,
       layoutSchemaVersion: 2,
       layoutCompliant: running,
-      workspaceDir: '/workspace',
-      miseConfigPath: configPaths[0] ?? '/root/.config/mise/config.toml',
+      homeDir: '/home/ubuntu',
+      miseConfigPath: configPaths[0] ?? '/home/ubuntu/.config/mise/config.toml',
       miseDataDir: '/root/.local/share/mise',
       miseConfigPaths: configPaths,
       legacyStrataMiseDetected: true,
@@ -156,7 +156,7 @@ export function createInitialToolsState(container: string, running: boolean): Mo
       apt: mgr('apt 2.8.3 (arm64)', '/usr/bin/apt-get', 'system'),
       hostExec: mgr('1.0', '/usr/local/bin/host-exec', 'strata-managed'),
       strataDebug: mgr('0.2.0', '/usr/local/bin/strata-debug', 'strata-managed'),
-      installedToolCount: running ? 7 : 0,
+      installedToolCount: running ? 8 : 0,
       outdatedToolCount: 1,
       mirrorPreset: 'tuna',
       hasGithubToken: false,
@@ -174,14 +174,15 @@ export function createInitialToolsState(container: string, running: boolean): Mo
         'strata-managed',
       ),
       toolItem(
-        'apt:dropbear-bin',
-        'dropbear-bin',
+        'apt:openssh-server',
+        'openssh-server',
         'apt',
         'core-bridge',
-        '2022.83-4',
-        '/usr/sbin/dropbear',
+        '9.6p1-3ubuntu13',
+        '/usr/sbin/sshd',
         'system',
       ),
+      toolItem('apt:sudo', 'sudo', 'apt', 'core-bridge', '1.9.15p5', '/usr/bin/sudo', 'system'),
       toolItem(
         'mise:python@3.12.9',
         'python',
@@ -271,8 +272,10 @@ export function createInitialToolsState(container: string, running: boolean): Mo
           'environment',
           '登录 Shell 已暴露 mise (/root/.local/bin/mise) 与 shims PATH',
         ),
-        doc('apt-sandbox-root', 'apt', 'APT::Sandbox::User "root" 已配置'),
-        doc('dropbear-env-pass', 'ssh', 'Dropbear 以仅公钥模式运行并保留容器环境变量 (-e)'),
+        doc('systemd-pid1', 'init', 'systemd 已作为容器 PID 1 正常运行'),
+        doc('userns-idmap', 'security', 'USER_NS ID-Mapped 挂载与 UID 映射区间已就绪'),
+        doc('openssh-sshd', 'ssh', 'OpenSSH 服务以仅公钥模式监听配置端口'),
+        doc('host-exec-bridge', 'bridge', 'host-exec 受控 Socket 桥接就绪'),
       ],
       miseDoctorJson: JSON.stringify(
         { version: '2026.11.0', os: 'linux', arch: 'arm64', problems: [] },

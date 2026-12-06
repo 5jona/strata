@@ -13,20 +13,41 @@ use crate::error::{DaemonError, DaemonResult};
 use crate::tools::ToolsManager;
 use crate::tools::discovery::{classify_source, discover_runtime_managers};
 use crate::tools::exec::{load_container_tool_env_from_mount, run_container_command_bounded};
-use crate::tools::list_sys::collect_system_packages;
+use crate::tools::list_sys::{SysPkgQuery, collect_system_packages};
 use crate::tools::status_parsers::{
     parse_mise_ls_json, parse_mise_outdated_json, parse_uv_python_list_json, parse_uv_tool_list,
 };
 use crate::tools::status_parsers_sys::parse_manual_bins;
 
 const MANUAL_BIN_SCAN_SCRIPT: &str = r#"
-for d in /root/.local/bin /root/.cargo/bin /usr/local/bin; do
+h="${HOME:-/root}"
+dirs="$h/.local/bin:$h/.cargo/bin:/usr/local/bin"
+OLD_IFS="$IFS"
+IFS=':'
+for p in $PATH; do
+  case "$p" in
+    "$h"/*) dirs="$dirs:$p" ;;
+  esac
+done
+seen_dirs=""
+for d in $dirs; do
   [ -d "$d" ] || continue
+  case "$d" in
+    */mise/shims*|*/mise/installs*|*/uv/tools*|*/uv/python*|/opt/strata/mise*) continue ;;
+  esac
+  case ":$seen_dirs:" in
+    *":$d:"*) continue ;;
+  esac
+  seen_dirs="$seen_dirs:$d"
   for f in "$d"/*; do
     [ -x "$f" ] && [ ! -d "$f" ] || continue
-    printf '%s|%s\n' "$(basename "$f")" "$f"
+    name="$(basename "$f")"
+    case "$name" in .*) continue ;; esac
+    target="$(readlink -f "$f" 2>/dev/null || printf '%s' "$f")"
+    printf '%s|%s|%s\n' "$name" "$f" "$target"
   done
 done
+IFS="$OLD_IFS"
 "#;
 
 pub(super) async fn query_list(
@@ -182,16 +203,25 @@ pub(super) async fn query_list(
         }
     }
 
-    collect_system_packages(
-        tools,
-        &container,
-        ns_pid,
-        &cfg,
-        &env,
-        disc.system_pkg_manager,
+    if let Some(sys_warn) = collect_system_packages(
+        &SysPkgQuery {
+            tools,
+            container: &container,
+            ns_pid,
+            cfg: &cfg,
+            env: &env,
+            manager: disc.system_pkg_manager,
+            check_outdated: params.check_outdated,
+        },
         &mut items,
     )
-    .await;
+    .await
+    {
+        outdated_warning = Some(match outdated_warning {
+            Some(prev) => format!("{prev}; {sys_warn}"),
+            None => sys_warn,
+        });
+    }
 
     for key in ["host-exec", "strata-debug"] {
         if let Some((path, ver)) = disc.bins.get(key) {
@@ -223,7 +253,7 @@ pub(super) async fn query_list(
         &cfg,
         vec![
             "/bin/sh".to_owned(),
-            "-c".to_owned(),
+            "-lc".to_owned(),
             MANUAL_BIN_SCAN_SCRIPT.to_owned(),
         ],
         env,
@@ -232,7 +262,11 @@ pub(super) async fn query_list(
     .await
         && bin_out.status == 0
     {
-        items.extend(parse_manual_bins(&bin_out.stdout, &already_seen));
+        items.extend(parse_manual_bins(
+            &bin_out.stdout,
+            &already_seen,
+            &disc.bins,
+        ));
     }
 
     if let Some(filter) = params.group {

@@ -66,7 +66,7 @@ export function ContainerModals({
       <Card className="flex w-full max-w-md flex-col gap-4 p-5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-base font-semibold text-[var(--text-primary)]">
-            {modal.kind === 'resize' && `扩容容器镜像 · ${modal.container.id}`}
+            {modal.kind === 'resize' && `扩容容器 · ${modal.container.id}`}
             {modal.kind === 'clone' && `克隆容器 · ${modal.container.id}`}
             {modal.kind === 'delete' && `删除容器 · ${modal.container.id}`}
           </h3>
@@ -78,7 +78,7 @@ export function ContainerModals({
         {modal.kind === 'resize' && (
           <div className="flex flex-col gap-3">
             <Slider
-              label="目标虚拟容量"
+              label="目标磁盘容量"
               min={8}
               max={128}
               step={4}
@@ -93,7 +93,7 @@ export function ContainerModals({
               onValueChange={setSizeGb}
             />
             <p className="text-xs text-[var(--text-secondary)]">
-              ext4 稀疏镜像按需占用实际空间，扩容期间容器将短暂重启并自动调整文件系统大小。
+              磁盘空间按实际使用按需占用，扩容期间容器将短暂重启并自动生效。
             </p>
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="secondary" onClick={onClose}>
@@ -117,7 +117,7 @@ export function ContainerModals({
         {modal.kind === 'clone' && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-[var(--text-secondary)]">新容器 ID / 主机名</span>
+              <span className="text-xs text-[var(--text-secondary)]">新容器名称 (ID)</span>
               <Input mono value={cloneId} onChange={(e) => setCloneId(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1">
@@ -142,6 +142,10 @@ export function ContainerModals({
                 {clonePortError}
               </p>
             )}
+            <p className="text-xs text-[var(--text-secondary)]">
+              克隆容器将保留原初始化模式（{modal.container.initMode}）与默认用户（
+              {modal.container.defaultUser}），并自动分配独立的 USER_NS UID 映射区间。
+            </p>
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="secondary" onClick={onClose}>
                 取消
@@ -182,8 +186,8 @@ export function ContainerModals({
             />
             <SettingRow
               variant="plain"
-              title="同时删除磁盘镜像文件 (.img)"
-              description="勾选后将永久清空根文件系统数据，无法恢复"
+              title="同时删除磁盘数据文件"
+              description="勾选后将永久清空容器内全部数据，无法恢复"
               control={<Switch checked={deleteImage} onCheckedChange={setDeleteImage} />}
             />
             <div className="flex justify-end gap-2">

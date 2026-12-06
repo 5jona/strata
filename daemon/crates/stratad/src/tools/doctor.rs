@@ -1,12 +1,14 @@
-//! Layout, environment, and APT sandbox diagnostics (`tools.doctor`).
+//! Layout, systemd PID 1, `USER_NS`, `devpts`, `sshd`, and `host-exec` diagnostics (`tools.doctor`).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
+use strata_protocol::ContainerConfig;
+use strata_protocol::capabilities::InitMode;
 use strata_protocol::constants::{
-    CONTAINER_ETC_ENVIRONMENT_PATH, CONTAINER_LAYOUT_PATH, CONTAINER_LAYOUT_SCHEMA_VERSION,
-    CONTAINER_PROFILE_ENV_PATH,
+    CONTAINER_ETC_ENVIRONMENT_PATH, CONTAINER_HOST_EXEC_SOCK, CONTAINER_LAYOUT_PATH,
+    CONTAINER_LAYOUT_SCHEMA_VERSION, CONTAINER_PROFILE_ENV_PATH,
 };
 use strata_protocol::rpc::{
     ToolDiagnosticItem, ToolDiagnosticStatus, ToolsDoctorParams, ToolsDoctorResult,
@@ -30,14 +32,12 @@ pub(super) async fn query_doctor(
         .resolve_container(params.container.as_deref())
         .await?;
     let mount_dir = PathBuf::from(&entry.mount_dir);
-    let ssh_enabled = entry.ssh.enabled;
-    let effective_init = entry.effective_init_command();
+    let cfg_clone = entry.clone();
 
-    let mut items = tokio::task::spawn_blocking(move || {
-        collect_host_diagnostics(&mount_dir, ssh_enabled, &effective_init)
-    })
-    .await
-    .map_err(|e| DaemonError::join("tools.doctor fs join", e))?;
+    let mut items =
+        tokio::task::spawn_blocking(move || collect_host_diagnostics(&mount_dir, &cfg_clone))
+            .await
+            .map_err(|e| DaemonError::join("tools.doctor fs join", e))?;
 
     let mut mise_doctor_json = None;
     if let Ok((_, ns_pid, cfg)) = tools.manager.running_target(Some(&container)).await {
@@ -47,7 +47,7 @@ pub(super) async fn query_doctor(
             .map_err(|e| DaemonError::join("tools.doctor env join", e))?;
         let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
 
-        if let Ok(sh_out) = run_container_command_bounded(
+        if let Ok(rt_out) = run_container_command_bounded(
             &tools.self_exe,
             &container,
             ns_pid,
@@ -55,51 +55,26 @@ pub(super) async fn query_doctor(
             vec![
                 "/bin/sh".to_owned(),
                 "-lc".to_owned(),
-                "printf 'PWD=%s\\nMISE=%s\\nPATH=%s\\n' \"$PWD\" \"$(command -v mise || true)\" \"$PATH\""
-                    .to_owned(),
+                format!(
+                    "printf 'PID1=%s\\nUIDMAP=%s\\nDEV=%s\\nSOCK=%s\\nMISE=%s\\nPATH=%s\\n' \
+                     \"$(ps -p 1 -o comm= 2>/dev/null || true)\" \
+                     \"$(head -n1 /proc/self/uid_map 2>/dev/null || true)\" \
+                     \"$(stat -f -c %T /dev/pts 2>/dev/null || true)\" \
+                     \"$(test -S {CONTAINER_HOST_EXEC_SOCK} && echo ok || echo no)\" \
+                     \"$(command -v mise || true)\" \
+                     \"$PATH\""
+                ),
             ],
             env.clone(),
             Duration::from_secs(4),
         )
         .await
         {
-            let mise_line = sh_out
-                .stdout
-                .lines()
-                .find_map(|l| l.strip_prefix("MISE="))
-                .unwrap_or("")
-                .trim();
-            let has_mise = !mise_line.is_empty();
-            let has_shims = sh_out.stdout.lines().any(|l| {
-                l.starts_with("PATH=")
-                    && (l.contains("/root/.local/share/mise/shims")
-                        || l.contains("/opt/strata/mise/shims"))
-            });
-            items.push(ToolDiagnosticItem {
-                id: "login-shell-env".to_owned(),
-                category: "environment".to_owned(),
-                status: if has_mise && has_shims {
-                    ToolDiagnosticStatus::Ok
-                } else {
-                    ToolDiagnosticStatus::Warn
-                },
-                summary: if has_mise && has_shims {
-                    format!("Login shell exposes mise ({mise_line}) and shims on PATH")
-                } else {
-                    format!(
-                        "Login shell PATH/mise incomplete: {}",
-                        sh_out.stdout.replace('\n', "; ")
-                    )
-                },
-                remediation: (!has_mise).then(|| {
-                    "Run tools.bootstrap or `strata tools bootstrap` to install mise into ~/.local/bin"
-                        .to_owned()
-                }),
-            });
+            collect_live_runtime_diagnostics(&rt_out.stdout, &cfg, &mut items);
         }
 
-        if let Some(mise_bin) = bins.mise {
-            if let Ok(doc_out) = run_container_command_bounded(
+        if let Some(mise_bin) = bins.mise
+            && let Ok(doc_out) = run_container_command_bounded(
                 &tools.self_exe,
                 &container,
                 ns_pid,
@@ -109,25 +84,14 @@ pub(super) async fn query_doctor(
                 Duration::from_secs(6),
             )
             .await
-            {
-                let raw_json = doc_out.stdout.trim();
-                if !raw_json.is_empty() {
-                    if let Some(diag) = parse_mise_doctor_json(raw_json) {
-                        items.push(diag);
-                    }
-                    mise_doctor_json = Some(raw_json.to_owned());
+        {
+            let raw_json = doc_out.stdout.trim();
+            if !raw_json.is_empty() {
+                if let Some(diag) = parse_mise_doctor_json(raw_json) {
+                    items.push(diag);
                 }
+                mise_doctor_json = Some(raw_json.to_owned());
             }
-        } else {
-            items.push(ToolDiagnosticItem {
-                id: "mise-doctor".to_owned(),
-                category: "mise".to_owned(),
-                status: ToolDiagnosticStatus::Warn,
-                summary: "mise binary was not found on standard paths".to_owned(),
-                remediation: Some(
-                    "Run tools.bootstrap or install mise into ~/.local/bin".to_owned(),
-                ),
-            });
         }
     }
 
@@ -142,36 +106,137 @@ pub(super) async fn query_doctor(
     })
 }
 
-fn collect_host_diagnostics(
-    mount_dir: &Path,
-    ssh_enabled: bool,
-    effective_init: &[String],
-) -> Vec<ToolDiagnosticItem> {
-    let mut items = Vec::new();
-    if ssh_enabled {
-        let dropbear_env = effective_init
-            .first()
-            .is_some_and(|p| p.contains("dropbear"))
-            && effective_init.iter().any(|arg| arg == "-e");
+fn collect_live_runtime_diagnostics(
+    stdout: &str,
+    cfg: &ContainerConfig,
+    items: &mut Vec<ToolDiagnosticItem>,
+) {
+    let field = |prefix: &str| -> String {
+        stdout
+            .lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    };
+
+    let pid1 = field("PID1=");
+    if cfg.init_mode == InitMode::Systemd {
+        let is_systemd = pid1.contains("systemd") || pid1 == "init";
         items.push(ToolDiagnosticItem {
-            id: "dropbear-env-pass".to_owned(),
-            category: "ssh".to_owned(),
-            status: if dropbear_env {
+            id: "systemd-pid1".to_owned(),
+            category: "runtime".to_owned(),
+            status: if is_systemd {
                 ToolDiagnosticStatus::Ok
             } else {
                 ToolDiagnosticStatus::Warn
             },
-            summary: if dropbear_env {
-                "Dropbear init command preserves container environment (-e)"
-            } else {
-                "Dropbear init command does not include -e environment passthrough"
-            }
-            .to_owned(),
-            remediation: (!dropbear_env)
-                .then(|| "Use Strata default init command with Dropbear -e enabled".to_owned()),
+            summary: format!(
+                "Container PID 1: {}",
+                if pid1.is_empty() { "unknown" } else { &pid1 }
+            ),
+            remediation: (!is_systemd).then(|| {
+                "Verify /sbin/init exists and kernel PID_NS/USER_NS are enabled".to_owned()
+            }),
         });
     }
 
+    if !cfg.host_runtime {
+        let uidmap = field("UIDMAP=");
+        let userns_ok = !uidmap.is_empty() && !uidmap.ends_with(" 0 4294967295");
+        items.push(ToolDiagnosticItem {
+            id: "userns-mapping".to_owned(),
+            category: "isolation".to_owned(),
+            status: if userns_ok {
+                ToolDiagnosticStatus::Ok
+            } else {
+                ToolDiagnosticStatus::Error
+            },
+            summary: format!(
+                "USER_NS uid_map: {}",
+                if uidmap.is_empty() {
+                    "unavailable"
+                } else {
+                    &uidmap
+                }
+            ),
+            remediation: (!userns_ok)
+                .then(|| "Enable CONFIG_USER_NS and idmapped mounts on the kernel".to_owned()),
+        });
+    }
+
+    let devpts = field("DEV=");
+    items.push(ToolDiagnosticItem {
+        id: "devpts-newinstance".to_owned(),
+        category: "runtime".to_owned(),
+        status: if devpts == "devpts" {
+            ToolDiagnosticStatus::Ok
+        } else {
+            ToolDiagnosticStatus::Warn
+        },
+        summary: format!(
+            "/dev/pts filesystem: {}",
+            if devpts.is_empty() {
+                "unknown"
+            } else {
+                &devpts
+            }
+        ),
+        remediation: (devpts != "devpts")
+            .then(|| "Restart container to mount container-owned devpts newinstance".to_owned()),
+    });
+
+    if cfg.host_bridge {
+        let sock_ok = field("SOCK=") == "ok";
+        items.push(ToolDiagnosticItem {
+            id: "host-exec-socket".to_owned(),
+            category: "bridge".to_owned(),
+            status: if sock_ok {
+                ToolDiagnosticStatus::Ok
+            } else {
+                ToolDiagnosticStatus::Warn
+            },
+            summary: if sock_ok {
+                format!("host-exec bridge socket ready at {CONTAINER_HOST_EXEC_SOCK}")
+            } else {
+                format!("host-exec socket missing at {CONTAINER_HOST_EXEC_SOCK}")
+            },
+            remediation: (!sock_ok).then(|| {
+                "Restart container with hostBridge=true to attach bridge socket".to_owned()
+            }),
+        });
+    }
+
+    let mise_line = field("MISE=");
+    let path_line = field("PATH=");
+    let has_mise = !mise_line.is_empty();
+    let has_shims = path_line.contains("/.local/share/mise/shims")
+        || path_line.contains("/opt/strata/mise/shims");
+    let path_ok = !path_line.is_empty() && (!has_mise || has_shims);
+    items.push(ToolDiagnosticItem {
+        id: "login-shell-env".to_owned(),
+        category: "environment".to_owned(),
+        status: if path_ok {
+            ToolDiagnosticStatus::Ok
+        } else {
+            ToolDiagnosticStatus::Warn
+        },
+        summary: if has_mise && has_shims {
+            format!("Login shell exposes mise ({mise_line}) and shims on PATH")
+        } else if !has_mise && !path_line.is_empty() {
+            "Login shell PATH initialized (mise not installed)".to_owned()
+        } else {
+            format!("Login shell PATH/mise incomplete: PATH={path_line}")
+        },
+        remediation: (has_mise && !has_shims).then(|| {
+            "Restart container or source /etc/profile.d/strata-env.sh so mise shims are on PATH"
+                .to_owned()
+        }),
+    });
+}
+
+fn collect_host_diagnostics(mount_dir: &Path, cfg: &ContainerConfig) -> Vec<ToolDiagnosticItem> {
+    let mut items = Vec::new();
     if !mount::is_ext4_mounted(mount_dir).unwrap_or(false) {
         items.push(ToolDiagnosticItem {
             id: "container-mounted".to_owned(),
@@ -207,8 +272,7 @@ fn collect_host_diagnostics(
             .open_file_ro_nofollow(Path::new(
                 CONTAINER_ETC_ENVIRONMENT_PATH.trim_start_matches('/'),
             ))
-            .is_ok()
-        && root.is_dir(Path::new("workspace"));
+            .is_ok();
     items.push(ToolDiagnosticItem {
         id: "canonical-layout".to_owned(),
         category: "layout".to_owned(),
@@ -220,34 +284,35 @@ fn collect_host_diagnostics(
         summary: if has_env && layout_ver == Some(CONTAINER_LAYOUT_SCHEMA_VERSION) {
             format!("Standard XDG layout schema v{CONTAINER_LAYOUT_SCHEMA_VERSION} verified")
         } else {
-            "Container layout metadata or /workspace needs refresh".to_owned()
+            "Container layout metadata or /etc/strata profiles need refresh".to_owned()
         },
         remediation: (!(has_env && layout_ver == Some(CONTAINER_LAYOUT_SCHEMA_VERSION)))
             .then(|| "Run `strata dns` or restart container to refresh layout".to_owned()),
     });
 
-    if root
-        .open_file_ro_nofollow(Path::new("usr/bin/apt-get"))
-        .is_ok()
-    {
-        let apt_sandbox = read_root_utf8(&root, "etc/apt/apt.conf.d/99strata-sandbox")
-            .is_some_and(|c| c.contains("Sandbox::User \"root\""));
+    if cfg.ssh.enabled {
+        let has_sshd = root
+            .open_file_ro_nofollow(Path::new("usr/sbin/sshd"))
+            .is_ok();
+        let has_port_conf = root
+            .open_file_ro_nofollow(Path::new("etc/ssh/sshd_config.d/90-strata.conf"))
+            .is_ok();
         items.push(ToolDiagnosticItem {
-            id: "apt-sandbox-root".to_owned(),
-            category: "apt".to_owned(),
-            status: if apt_sandbox {
+            id: "openssh-server".to_owned(),
+            category: "ssh".to_owned(),
+            status: if has_sshd && has_port_conf {
                 ToolDiagnosticStatus::Ok
             } else {
-                ToolDiagnosticStatus::Error
+                ToolDiagnosticStatus::Warn
             },
-            summary: if apt_sandbox {
-                "APT sandbox configured for Android GKI root user".to_owned()
+            summary: if has_sshd && has_port_conf {
+                format!("OpenSSH server configured for port {}", cfg.ssh.port)
             } else {
-                "Missing /etc/apt/apt.conf.d/99strata-sandbox (APT fails on paranoid_network)"
-                    .to_owned()
+                "OpenSSH server binary or 90-strata.conf is missing".to_owned()
             },
-            remediation: (!apt_sandbox)
-                .then(|| "Restart container to re-sync 99strata-sandbox".to_owned()),
+            remediation: (!(has_sshd && has_port_conf)).then(|| {
+                "Install openssh-server and run `strata dns` to sync port config".to_owned()
+            }),
         });
     }
 

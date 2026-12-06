@@ -48,7 +48,7 @@ export function createMockPtySession(
       emitText(`bin  dev  etc  home  opt  proc  root  run  sys  tmp  usr  var\r\n${prompt()}`);
     } else if (cmd.startsWith('uname')) {
       emitText(
-        `Linux ${hostname} 6.6.56-android16-8-gki #1 SMP PREEMPT aarch64 GNU/Linux\r\n${prompt()}`,
+        `Linux ${hostname} 6.6.0-android16-gki #1 SMP PREEMPT aarch64 GNU/Linux\r\n${prompt()}`,
       );
     } else if (cmd === 'uptime') {
       emitText(` 21:48:00 up 4:07,  1 user,  load average: 0.24, 0.19, 0.15\r\n${prompt()}`);

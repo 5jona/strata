@@ -3,13 +3,28 @@ import pkg from '../../package.json' with { type: 'json' };
 import type {
   AdbDevice,
   AdbTunnel,
+  ClearImageCacheResult,
   DeviceProfile,
   DeviceStoreFile,
   EndpointProbeResult,
+  ImageCacheSummary,
+  InstallFromCacheRequest,
+  InstallFromCacheResult,
+  LocalSshPublicKey,
   NativeTerminalKind,
   PortForwardEntry,
+  SshConfigUpsertResult,
   SshTarget,
+  WindowMaterial,
+  WindowMaterialCapabilities,
 } from '../types/device.ts';
+import {
+  BROWSER_MOCK_ADB_DEVICES,
+  browserMockForwards,
+  browserMockLocalSshKeys,
+  readBrowserStore,
+  writeBrowserStore,
+} from './tauriBridgeMock.ts';
 
 declare global {
   interface Window {
@@ -17,86 +32,9 @@ declare global {
   }
 }
 
-const STORAGE_KEY = 'strata-desktop:devices:v1';
-
 /** Returns `true` when running inside the native Tauri v2 webview host. */
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && window.__TAURI_INTERNALS__ !== undefined;
-}
-
-/** Browser-preview mock ADB devices when running `pnpm dev` outside Tauri. */
-const BROWSER_MOCK_ADB_DEVICES: AdbDevice[] = [
-  {
-    serial: 'emulator-5554',
-    state: 'device',
-    product: 'demo_tablet',
-    model: 'Demo_Tablet',
-    device: 'generic_arm64_tab',
-    transportId: '1',
-    isWireless: false,
-  },
-  {
-    serial: '192.0.2.20:5555',
-    state: 'device',
-    product: 'demo_phone',
-    model: 'Demo_Phone',
-    device: 'generic_arm64_phone',
-    transportId: '2',
-    isWireless: true,
-  },
-];
-
-const browserMockForwards: PortForwardEntry[] = [];
-
-function readBrowserStore(): DeviceStoreFile {
-  if (typeof window === 'undefined') {
-    return { version: 1, devices: [] };
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      return JSON.parse(raw) as DeviceStoreFile;
-    }
-  } catch {
-    // Ignore corrupt localStorage
-  }
-  return {
-    version: 1,
-    activeDeviceId: 'mock-tablet',
-    devices: [
-      {
-        id: 'mock-tablet',
-        label: 'Demo Tablet',
-        kind: 'mock',
-        serial: 'emulator-5554',
-        host: '127.0.0.1',
-        port: 7681,
-        sshUser: 'root',
-        sshPort: 2222,
-        model: 'Demo Tablet',
-      },
-      {
-        id: 'mock-phone',
-        label: 'Demo Phone',
-        kind: 'mock',
-        serial: '192.0.2.20:5555',
-        host: '192.0.2.20',
-        port: 7681,
-        sshUser: 'root',
-        sshPort: 2222,
-        model: 'Demo Phone',
-      },
-    ],
-  };
-}
-
-function writeBrowserStore(store: DeviceStoreFile): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 /**
@@ -104,16 +42,12 @@ function writeBrowserStore(store: DeviceStoreFile): void {
  */
 export const tauriDeviceBridge = {
   async listAdbDevices(): Promise<AdbDevice[]> {
-    if (isTauriRuntime()) {
-      return invoke<AdbDevice[]>('list_adb_devices');
-    }
+    if (isTauriRuntime()) return invoke<AdbDevice[]>('list_adb_devices');
     return [...BROWSER_MOCK_ADB_DEVICES];
   },
 
   async connectAdbDevice(serial: string, remotePort = 7681): Promise<AdbTunnel> {
-    if (isTauriRuntime()) {
-      return invoke<AdbTunnel>('connect_adb_device', { serial, remotePort });
-    }
+    if (isTauriRuntime()) return invoke<AdbTunnel>('connect_adb_device', { serial, remotePort });
     const localPort = serial.includes('192.0.2.20') ? 17682 : 17681;
     return {
       serial,
@@ -125,9 +59,7 @@ export const tauriDeviceBridge = {
   },
 
   async disconnectDevice(serial: string): Promise<boolean> {
-    if (isTauriRuntime()) {
-      return invoke<boolean>('disconnect_device', { serial });
-    }
+    if (isTauriRuntime()) return invoke<boolean>('disconnect_device', { serial });
     return true;
   },
 
@@ -170,9 +102,7 @@ export const tauriDeviceBridge = {
   },
 
   async removePortForward(serial: string, localPort: number): Promise<boolean> {
-    if (isTauriRuntime()) {
-      return invoke<boolean>('remove_port_forward', { serial, localPort });
-    }
+    if (isTauriRuntime()) return invoke<boolean>('remove_port_forward', { serial, localPort });
     const idx = browserMockForwards.findIndex(
       (f) => f.serial === serial && f.localPort === localPort,
     );
@@ -184,36 +114,25 @@ export const tauriDeviceBridge = {
   },
 
   async loadSavedDevices(): Promise<DeviceStoreFile> {
-    if (isTauriRuntime()) {
-      return invoke<DeviceStoreFile>('load_saved_devices');
-    }
+    if (isTauriRuntime()) return invoke<DeviceStoreFile>('load_saved_devices');
     return readBrowserStore();
   },
 
   async saveDeviceProfile(profile: DeviceProfile): Promise<DeviceStoreFile> {
-    if (isTauriRuntime()) {
-      return invoke<DeviceStoreFile>('save_device_profile', { profile });
-    }
+    if (isTauriRuntime()) return invoke<DeviceStoreFile>('save_device_profile', { profile });
     const store = readBrowserStore();
     const idx = store.devices.findIndex((d) => d.id === profile.id);
-    if (idx >= 0) {
-      store.devices[idx] = profile;
-    } else {
-      store.devices.push(profile);
-    }
+    if (idx >= 0) store.devices[idx] = profile;
+    else store.devices.push(profile);
     writeBrowserStore(store);
     return store;
   },
 
   async deleteDeviceProfile(id: string): Promise<DeviceStoreFile> {
-    if (isTauriRuntime()) {
-      return invoke<DeviceStoreFile>('delete_device_profile', { id });
-    }
+    if (isTauriRuntime()) return invoke<DeviceStoreFile>('delete_device_profile', { id });
     const store = readBrowserStore();
     store.devices = store.devices.filter((d) => d.id !== id);
-    if (store.activeDeviceId === id) {
-      store.activeDeviceId = store.devices[0]?.id;
-    }
+    if (store.activeDeviceId === id) store.activeDeviceId = store.devices[0]?.id;
     writeBrowserStore(store);
     return store;
   },
@@ -243,14 +162,99 @@ export const tauriDeviceBridge = {
   },
 
   async openVsCodeRemote(target: SshTarget): Promise<string> {
-    if (isTauriRuntime()) {
-      return invoke<string>('open_vscode_remote', { target });
-    }
+    if (isTauriRuntime()) return invoke<string>('open_vscode_remote', { target });
     const path = target.remotePath ?? '/root';
     const uri = `vscode://vscode-remote/ssh-remote+${target.user}@${target.host}:${target.port}${path}`;
-    if (typeof window !== 'undefined') {
-      window.open(uri, '_self');
-    }
+    if (typeof window !== 'undefined') window.open(uri, '_self');
     return uri;
+  },
+
+  async listLocalSshPubkeys(): Promise<LocalSshPublicKey[]> {
+    if (isTauriRuntime()) return invoke<LocalSshPublicKey[]>('list_local_ssh_pubkeys');
+    return browserMockLocalSshKeys.map((k) => ({ ...k }));
+  },
+
+  async generateLocalEd25519Key(comment?: string): Promise<LocalSshPublicKey> {
+    if (isTauriRuntime()) {
+      return invoke<LocalSshPublicKey>('generate_local_ed25519_key', { comment: comment ?? null });
+    }
+    const created: LocalSshPublicKey = {
+      filename: 'id_ed25519_strata.pub',
+      path: '~/.ssh/id_ed25519_strata.pub',
+      algorithm: 'ED25519',
+      comment: comment || 'strata-desktop',
+      publicKey: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeneratedPreviewKey${Date.now().toString(36)} ${comment || 'strata-desktop'}`,
+      recommended: true,
+      source: '本机',
+      sources: ['本机'],
+    };
+    browserMockLocalSshKeys.unshift(created);
+    return { ...created };
+  },
+
+  async upsertLocalSshConfig(target: SshTarget, alias?: string): Promise<SshConfigUpsertResult> {
+    if (isTauriRuntime()) {
+      return invoke<SshConfigUpsertResult>('upsert_local_ssh_config', {
+        target,
+        alias: alias ?? null,
+      });
+    }
+    return {
+      configPath: '~/.ssh/config',
+      hostAlias: alias || target.alias || 'strata-container',
+      updatedExisting: false,
+    };
+  },
+
+  async getWindowMaterialCapabilities(): Promise<WindowMaterialCapabilities> {
+    if (isTauriRuntime()) {
+      return invoke<WindowMaterialCapabilities>('get_window_material_capabilities');
+    }
+    return {
+      platform: 'browser',
+      nativeGlassSupported: false,
+      defaultMaterial: 'solid',
+      supportedMaterials: ['solid'],
+    };
+  },
+
+  async setWindowMaterial(
+    material: WindowMaterial,
+    resolvedScheme?: 'light' | 'dark' | 'system',
+  ): Promise<WindowMaterial> {
+    if (isTauriRuntime()) {
+      return invoke<WindowMaterial>('set_window_material', {
+        material,
+        resolvedScheme: resolvedScheme ?? null,
+      });
+    }
+    return 'solid';
+  },
+
+  async getImageCacheSummary(): Promise<ImageCacheSummary> {
+    if (isTauriRuntime()) return invoke<ImageCacheSummary>('get_image_cache_summary');
+    return { cacheDir: '', totalBytes: 0, entries: [] };
+  },
+
+  async clearImageCache(): Promise<ClearImageCacheResult> {
+    if (isTauriRuntime()) return invoke<ClearImageCacheResult>('clear_image_cache');
+    return { removedEntries: 0, reclaimedBytes: 0 };
+  },
+
+  async openImageCacheDir(): Promise<string> {
+    if (isTauriRuntime()) return invoke<string>('open_image_cache_dir');
+    return '';
+  },
+
+  async cancelImageCacheJob(pcJobId: string): Promise<boolean> {
+    if (isTauriRuntime()) return invoke<boolean>('cancel_image_cache_job', { pcJobId });
+    return false;
+  },
+
+  async installFromImageCache(req: InstallFromCacheRequest): Promise<InstallFromCacheResult> {
+    if (!isTauriRuntime()) {
+      throw new Error('本机镜像缓存仅在桌面客户端可用');
+    }
+    return invoke<InstallFromCacheResult>('install_from_image_cache', { req });
   },
 };

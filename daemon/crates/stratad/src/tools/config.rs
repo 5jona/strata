@@ -1,6 +1,5 @@
 //! Reads and updates sanitized container mirror, proxy, mise, and secret configuration.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use strata_protocol::ContainerConfig;
@@ -25,11 +24,10 @@ use crate::tools::exec::{
     MISE_MIRRORS_ENV_REL, MISE_SECRETS_ENV_REL, load_container_tool_env_from_mount,
     parse_env_assignments, quote_posix_env, read_root_utf8,
 };
+use crate::tools::user_home::{
+    collect_config_paths, resolve_active_config_path, resolve_tool_home, sync_user_path_ownership,
+};
 use crate::tools::versions_parse::validate_safe_container_path;
-
-pub(super) const DEFAULT_XDG_MISE_CONFIG: &str = "/root/.config/mise/config.toml";
-const LEGACY_MISE_CONFIG: &str = "/etc/strata/mise/config.toml";
-const WORKSPACE_MISE_CONFIG: &str = "/workspace/mise.toml";
 
 pub(super) const KEY_PRESET: &str = "STRATA_MIRROR_PRESET";
 pub(super) const KEY_APT_MIRROR: &str = "STRATA_APT_MIRROR_URL";
@@ -59,6 +57,7 @@ pub(super) async fn get_config(
     };
     let discovered_paths = discover_live_config_paths(tools, &container).await;
     let mount_dir = PathBuf::from(&entry.mount_dir);
+    let user_home = resolve_tool_home(&entry);
     let cid = container.clone();
 
     tokio::task::spawn_blocking(move || {
@@ -68,7 +67,13 @@ pub(super) async fn get_config(
             )));
         }
         let root = RootDir::open(&mount_dir).map_err(strata_runtime::RuntimeError::from_sys)?;
-        read_config_from_root(&cid, &root, requested_path.as_deref(), discovered_paths)
+        read_config_from_root_for_home(
+            &cid,
+            &root,
+            &user_home,
+            requested_path.as_deref(),
+            discovered_paths,
+        )
     })
     .await
     .map_err(|e| DaemonError::join("tools.configGet join", e))?
@@ -87,6 +92,7 @@ pub(super) async fn set_config(
     };
     let discovered_paths = discover_live_config_paths(tools, container).await;
     let mount_dir = PathBuf::from(&entry.mount_dir);
+    let user_home = resolve_tool_home(entry);
     let cid = container.to_owned();
 
     tokio::task::spawn_blocking(move || {
@@ -96,10 +102,25 @@ pub(super) async fn set_config(
             )));
         }
         let root = RootDir::open(&mount_dir).map_err(strata_runtime::RuntimeError::from_sys)?;
-        let active_path =
-            resolve_active_config_path(&root, requested_path.as_deref(), &discovered_paths);
+        let active_path = resolve_active_config_path(
+            &root,
+            &user_home,
+            requested_path.as_deref(),
+            &discovered_paths,
+        );
         apply_config_update_at(&cid, &root, params, &active_path)?;
-        read_config_from_root(&cid, &root, Some(&active_path), discovered_paths)
+        sync_user_path_ownership(
+            &mount_dir,
+            &user_home,
+            Path::new(active_path.trim_start_matches('/')),
+        );
+        read_config_from_root_for_home(
+            &cid,
+            &root,
+            &user_home,
+            Some(&active_path),
+            discovered_paths,
+        )
     })
     .await
     .map_err(|e| DaemonError::join("tools.configSet join", e))?
@@ -118,55 +139,10 @@ async fn discover_live_config_paths(tools: &ToolsManager, container: &str) -> Ve
         .mise_config_paths
 }
 
-fn collect_config_paths(root: &RootDir, discovered: &[String]) -> Vec<String> {
-    let mut set = BTreeSet::new();
-    for p in discovered {
-        if validate_safe_container_path(p).is_ok() {
-            set.insert(p.clone());
-        }
-    }
-    for cand in [
-        DEFAULT_XDG_MISE_CONFIG,
-        LEGACY_MISE_CONFIG,
-        WORKSPACE_MISE_CONFIG,
-    ] {
-        if root
-            .open_file_ro_nofollow(Path::new(cand.trim_start_matches('/')))
-            .is_ok()
-        {
-            set.insert(cand.to_owned());
-        }
-    }
-    set.into_iter().collect()
-}
-
-fn resolve_active_config_path(
-    root: &RootDir,
-    requested: Option<&str>,
-    discovered: &[String],
-) -> String {
-    if let Some(req) = requested {
-        return req.to_owned();
-    }
-    for p in discovered {
-        if validate_safe_container_path(p).is_ok() {
-            return p.clone();
-        }
-    }
-    for cand in [DEFAULT_XDG_MISE_CONFIG, LEGACY_MISE_CONFIG] {
-        if root
-            .open_file_ro_nofollow(Path::new(cand.trim_start_matches('/')))
-            .is_ok()
-        {
-            return cand.to_owned();
-        }
-    }
-    DEFAULT_XDG_MISE_CONFIG.to_owned()
-}
-
-pub(super) fn read_config_from_root(
+pub(super) fn read_config_from_root_for_home(
     container: &str,
     root: &RootDir,
+    user_home: &str,
     requested_path: Option<&str>,
     discovered_paths: Vec<String>,
 ) -> DaemonResult<ToolsConfigResult> {
@@ -174,8 +150,9 @@ pub(super) fn read_config_from_root(
     let mirrors = parse_env_assignments(&mirrors_raw);
     let secrets_raw = read_root_utf8(root, MISE_SECRETS_ENV_REL).unwrap_or_default();
     let secrets = parse_env_assignments(&secrets_raw);
-    let config_paths = collect_config_paths(root, &discovered_paths);
-    let active_path = resolve_active_config_path(root, requested_path, &discovered_paths);
+    let config_paths = collect_config_paths(root, user_home, &discovered_paths);
+    let active_path =
+        resolve_active_config_path(root, user_home, requested_path, &discovered_paths);
     let mise_config_toml =
         read_root_utf8(root, active_path.trim_start_matches('/')).unwrap_or_default();
     let toml_summary = parse_mise_toml_summary(&mise_config_toml);
@@ -210,12 +187,13 @@ pub(super) fn read_config_from_root(
     })
 }
 
+#[cfg(test)]
 pub(super) fn apply_config_update(
     container: &str,
     root: &RootDir,
     params: ToolsConfigSetParams,
 ) -> DaemonResult<()> {
-    let active_path = resolve_active_config_path(root, params.config_path.as_deref(), &[]);
+    let active_path = resolve_active_config_path(root, "/root", params.config_path.as_deref(), &[]);
     apply_config_update_at(container, root, params, &active_path)
 }
 

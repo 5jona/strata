@@ -12,7 +12,11 @@ use strata_sys::rootfs_io::RootDir;
 use crate::error::{DaemonError, DaemonResult};
 use crate::tools::ToolsManager;
 use crate::tools::discovery::resolve_live_tool_bins;
-use crate::tools::exec::{load_container_tool_env_from_mount, run_container_command_bounded};
+use crate::tools::exec::{
+    load_container_tool_env_from_mount, run_container_command_as_user,
+    run_container_command_bounded,
+};
+use crate::tools::user_home::{home_rel_subpath, resolve_tool_home};
 
 pub(super) async fn clean_cache(
     tools: &ToolsManager,
@@ -24,31 +28,34 @@ pub(super) async fn clean_cache(
         .await?;
     let _guard = tools.try_acquire_write_lock(&container).await?;
     let mount_dir = PathBuf::from(&entry.mount_dir);
+    let user_home = resolve_tool_home(&entry);
     let clean_mise = params.clean_mise;
     let clean_uv = params.clean_uv;
     let clean_apt = params.clean_apt;
 
     let before_bytes = tokio::task::spawn_blocking({
         let mdir = mount_dir.clone();
-        move || measure_cleanable_bytes(&mdir)
+        let home = user_home.clone();
+        move || measure_cleanable_bytes(&mdir, &home)
     })
     .await
     .map_err(|e| DaemonError::join("tools.cacheClean before join", e))??;
 
     tokio::task::spawn_blocking({
         let mdir = mount_dir.clone();
+        let home = user_home.clone();
         move || {
             let Ok(root) = RootDir::open(&mdir) else {
                 return;
             };
             if clean_mise {
-                let _ = root.clear_dir_contents(Path::new("root/.cache/mise"));
+                let _ = root.clear_dir_contents(Path::new(&home_rel_subpath(&home, ".cache/mise")));
                 let _ = root.clear_dir_contents(Path::new(
                     CONTAINER_MISE_CACHE_DIR.trim_start_matches('/'),
                 ));
             }
             if clean_uv {
-                let _ = root.clear_dir_contents(Path::new("root/.cache/uv"));
+                let _ = root.clear_dir_contents(Path::new(&home_rel_subpath(&home, ".cache/uv")));
                 let _ = root
                     .clear_dir_contents(Path::new(CONTAINER_UV_CACHE_DIR.trim_start_matches('/')));
             }
@@ -64,11 +71,12 @@ pub(super) async fn clean_cache(
             .unwrap_or_default();
         let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
         if clean_apt {
-            let _ = run_container_command_bounded(
+            let _ = run_container_command_as_user(
                 &tools.self_exe,
                 &container,
                 ns_pid,
                 &cfg,
+                "root",
                 vec!["apt-get".to_owned(), "clean".to_owned()],
                 BTreeMap::new(),
                 Duration::from_secs(15),
@@ -96,9 +104,10 @@ pub(super) async fn clean_cache(
         }
     }
 
-    let after_bytes = tokio::task::spawn_blocking(move || measure_cleanable_bytes(&mount_dir))
-        .await
-        .map_err(|e| DaemonError::join("tools.cacheClean after join", e))??;
+    let after_bytes =
+        tokio::task::spawn_blocking(move || measure_cleanable_bytes(&mount_dir, &user_home))
+            .await
+            .map_err(|e| DaemonError::join("tools.cacheClean after join", e))??;
 
     tools.emit_state_changed(container.clone(), "cache_cleaned", None);
     Ok(ToolsCacheCleanResult {
@@ -109,16 +118,18 @@ pub(super) async fn clean_cache(
     })
 }
 
-fn measure_cleanable_bytes(mount_dir: &Path) -> DaemonResult<u64> {
+fn measure_cleanable_bytes(mount_dir: &Path, user_home: &str) -> DaemonResult<u64> {
     if !mount::is_ext4_mounted(mount_dir).unwrap_or(false) {
         return Err(DaemonError::ContainerNotRunning(
             "container must be running to clean tool caches".to_owned(),
         ));
     }
     let root = RootDir::open(mount_dir).map_err(strata_runtime::RuntimeError::from_sys)?;
-    Ok(root.dir_size_bytes(Path::new("root/.cache/mise"))
-        + root.dir_size_bytes(Path::new("root/.cache/uv"))
-        + root.dir_size_bytes(Path::new(CONTAINER_MISE_CACHE_DIR.trim_start_matches('/')))
-        + root.dir_size_bytes(Path::new(CONTAINER_UV_CACHE_DIR.trim_start_matches('/')))
-        + root.dir_size_bytes(Path::new("var/cache/apt/archives")))
+    Ok(
+        root.dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".cache/mise")))
+            + root.dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".cache/uv")))
+            + root.dir_size_bytes(Path::new(CONTAINER_MISE_CACHE_DIR.trim_start_matches('/')))
+            + root.dir_size_bytes(Path::new(CONTAINER_UV_CACHE_DIR.trim_start_matches('/')))
+            + root.dir_size_bytes(Path::new("var/cache/apt/archives")),
+    )
 }

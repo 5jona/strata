@@ -7,8 +7,10 @@ import { STRATA_EVENTS, STRATA_METHODS, StrataRpcError } from '../types/rpc.ts';
 import {
   cloneMockContainer,
   deleteMockContainer,
-  type MockRuntimeContext,
   patchMockContainerConfig,
+} from './mockContainerPatch.ts';
+import {
+  type MockRuntimeContext,
   requireMockContainer,
   setMockContainerPhase,
   setMockDefaultContainer,

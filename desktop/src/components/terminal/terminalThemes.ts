@@ -28,6 +28,7 @@ export interface ResolvedTerminalTheme {
   isDark: boolean;
   theme: ITheme;
   background: string;
+  glassBackground: string;
   searchColors: TerminalSearchColors;
 }
 
@@ -182,12 +183,37 @@ const LIGHT_SEARCH: TerminalSearchColors = {
   activeMatchColorOverviewRuler: '#df8e1d',
 };
 
+const LIGHT_GLASS_OVERRIDES: Partial<ITheme> = {
+  foreground: '#141a2e',
+  cursor: '#1e66f5',
+  cursorAccent: '#ffffff',
+  selectionBackground: 'rgba(30, 102, 245, 0.24)',
+  selectionInactiveBackground: 'rgba(30, 102, 245, 0.13)',
+  black: '#2c3248',
+  red: '#b90e32',
+  green: '#1f6f12',
+  yellow: '#8f4f00',
+  blue: '#1452cc',
+  magenta: '#9c2084',
+  cyan: '#0a666c',
+  white: '#4e556b',
+  brightBlack: '#43495e',
+  brightRed: '#c8143c',
+  brightGreen: '#237615',
+  brightYellow: '#965400',
+  brightBlue: '#1958d6',
+  brightMagenta: '#a6248d',
+  brightCyan: '#0b6e74',
+  brightWhite: '#363c50',
+};
+
 const PALETTES: Record<Exclude<TerminalThemeId, 'auto'>, ResolvedTerminalTheme> = {
   'catppuccin-mocha': {
     id: 'catppuccin-mocha',
     isDark: true,
     theme: CATPPUCCIN_MOCHA,
     background: '#1e1e2e',
+    glassBackground: 'rgba(24, 24, 38, 0.66)',
     searchColors: DARK_SEARCH,
   },
   'catppuccin-latte': {
@@ -195,6 +221,7 @@ const PALETTES: Record<Exclude<TerminalThemeId, 'auto'>, ResolvedTerminalTheme> 
     isDark: false,
     theme: CATPPUCCIN_LATTE,
     background: '#eff1f5',
+    glassBackground: 'rgba(248, 250, 255, 0.68)',
     searchColors: LIGHT_SEARCH,
   },
   'tokyo-night': {
@@ -202,6 +229,7 @@ const PALETTES: Record<Exclude<TerminalThemeId, 'auto'>, ResolvedTerminalTheme> 
     isDark: true,
     theme: TOKYO_NIGHT,
     background: '#1a1b26',
+    glassBackground: 'rgba(22, 24, 36, 0.66)',
     searchColors: DARK_SEARCH,
   },
   'one-dark': {
@@ -209,17 +237,37 @@ const PALETTES: Record<Exclude<TerminalThemeId, 'auto'>, ResolvedTerminalTheme> 
     isDark: true,
     theme: ONE_DARK,
     background: '#282c34',
+    glassBackground: 'rgba(34, 38, 46, 0.66)',
     searchColors: DARK_SEARCH,
   },
 };
+
+function toTransparentRgba(rgbaColor: string): string {
+  return rgbaColor.replace(/,\s*[\d.]+\)$/, ', 0)');
+}
 
 /** Resolves a theme preset (or `auto`) against the current desktop color scheme. */
 export function resolveTerminalTheme(
   themeId: TerminalThemeId,
   resolvedScheme: 'light' | 'dark',
+  translucent = false,
 ): ResolvedTerminalTheme {
-  if (themeId === 'auto') {
-    return resolvedScheme === 'dark' ? PALETTES['catppuccin-mocha'] : PALETTES['catppuccin-latte'];
-  }
-  return PALETTES[themeId] ?? PALETTES['catppuccin-mocha'];
+  const base =
+    themeId === 'auto'
+      ? resolvedScheme === 'dark'
+        ? PALETTES['catppuccin-mocha']
+        : PALETTES['catppuccin-latte']
+      : (PALETTES[themeId] ?? PALETTES['catppuccin-mocha']);
+
+  if (!translucent) return base;
+
+  return {
+    ...base,
+    background: base.glassBackground,
+    theme: {
+      ...base.theme,
+      background: toTransparentRgba(base.glassBackground),
+      ...(!base.isDark ? LIGHT_GLASS_OVERRIDES : {}),
+    },
+  };
 }

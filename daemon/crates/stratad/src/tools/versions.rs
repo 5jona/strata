@@ -14,6 +14,7 @@ use crate::tools::ToolsManager;
 use crate::tools::actions::launch_locked_task;
 use crate::tools::discovery::resolve_live_tool_bins;
 use crate::tools::exec::{load_container_tool_env_from_mount, run_container_command_bounded};
+use crate::tools::user_home::{resolve_tool_home, resolve_tool_user};
 use crate::tools::versions_parse::{
     build_use_command, parse_mise_installed_versions, parse_mise_ls_remote_json,
     parse_uv_python_versions_json, validate_safe_container_path, validate_version_token,
@@ -151,6 +152,8 @@ pub(super) async fn use_version(
         .await
         .map_err(|e| DaemonError::join("tools.use env join", e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
+    let target_user = resolve_tool_user(&cfg);
+    let user_home = resolve_tool_home(&cfg);
 
     let command = build_use_command(
         params.manager,
@@ -158,9 +161,18 @@ pub(super) async fn use_version(
         &version,
         params.scope,
         config_path.as_deref(),
-        bins.mise.as_deref(),
-        bins.uv.as_deref(),
+        &bins,
+        &user_home,
     )?;
 
-    launch_locked_task(tools, container, command, env, "use", lock_guard).await
+    launch_locked_task(
+        tools,
+        container,
+        command,
+        env,
+        "use",
+        target_user,
+        lock_guard,
+    )
+    .await
 }

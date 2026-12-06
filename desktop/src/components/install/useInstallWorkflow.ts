@@ -1,6 +1,7 @@
 import { useToast } from '@gojona/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StrataTransport } from '../../transport/httpWsTransport.ts';
+import { isTauriRuntime } from '../../transport/tauriBridge.ts';
 import type {
   ContainerJobProgressPayload,
   ContainerStatusSnapshot,
@@ -10,16 +11,18 @@ import type {
 import { STRATA_METHODS } from '../../types/rpc.ts';
 import type { InstallFormValues } from './InstallConfigForm.tsx';
 import {
+  buildCloneContainerParams,
+  buildCommonInstallFields,
+  createInitialInstallForm,
   type InstallSourceMode,
   isRawDiskImageFilename,
-  parsePublicKeysInput,
-  suggestAvailableSshPort,
   suggestContainerId,
   validateContainerIdInput,
+  validateDefaultUserInput,
   validateHttpsUrlInput,
-  validateSha256Input,
-  validateSshPortInput,
+  validateInstallSshPort,
 } from './installHelpers.ts';
+import { buildCachedInstallRequest, useImageCache } from './useImageCache.ts';
 
 /** Internal workflow hook managing catalog fetch, validation, and create/import/clone submits. */
 export function useInstallWorkflow(
@@ -40,7 +43,6 @@ export function useInstallWorkflow(
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [selectedDistro, setSelectedDistro] = useState<DistroEntry | null>(null);
   const [sourceUrl, setSourceUrl] = useState('');
-  const [expectedSha256, setExpectedSha256] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(
     null,
@@ -50,26 +52,9 @@ export function useInstallWorkflow(
   const abortRef = useRef<AbortController | null>(null);
   const containersRef = useRef(containers);
   containersRef.current = containers;
+  const cache = useImageCache();
 
-  const [form, setForm] = useState<InstallFormValues>(() => {
-    const id = suggestContainerId('ubuntu-noble', containers);
-    return {
-      containerId: id,
-      hostname: id,
-      hostnameLinked: true,
-      sizeGb: 16,
-      enableSsh: false,
-      sshPort: String(suggestAvailableSshPort(containers)),
-      sshPubKeysRaw: '',
-      autoStart: true,
-      setDefault: containers.length === 0,
-      hostBridge: true,
-      noatime: true,
-      l5DiagnosticMounts: false,
-      syncAndroidDns: true,
-      extraCharDevs: ['uinput'],
-    };
-  });
+  const [form, setForm] = useState<InstallFormValues>(() => createInitialInstallForm(containers));
 
   useEffect(() => {
     if (containers.length > 0 && !containers.some((c) => c.id === cloneSourceId)) {
@@ -100,14 +85,14 @@ export function useInstallWorkflow(
             setForm((f) => ({
               ...f,
               containerId: suggested,
-              ...(f.hostnameLinked ? { hostname: suggested } : {}),
+              hostname: suggested,
             }));
           }
           return next;
         });
       } catch (err) {
         pushToast(
-          `加载发行版目录失败: ${err instanceof Error ? err.message : String(err)}`,
+          `加载可用系统列表失败: ${err instanceof Error ? err.message : String(err)}`,
           'warning',
         );
       } finally {
@@ -128,25 +113,50 @@ export function useInstallWorkflow(
     (sourceMode === 'url' && isRawDiskImageFilename(sourceUrl));
 
   const idError = validateContainerIdInput(form.containerId, containers);
-  const sshPortError = validateSshPortInput(form.enableSsh, form.sshPort, containers);
-  const urlOrShaError = useMemo(() => {
+  const sshPortError = validateInstallSshPort(sourceMode, form.enableSsh, form.sshPort, containers);
+  const defaultUserError = validateDefaultUserInput(form.defaultUser);
+  const urlError = useMemo(() => {
     if (sourceMode === 'url') {
-      const urlErr = validateHttpsUrlInput(sourceUrl, '镜像直链 URL');
-      if (urlErr) return urlErr;
+      const err = validateHttpsUrlInput(sourceUrl, '镜像链接');
+      if (err) return err;
     }
     if (sourceMode === 'online' && mirror === 'custom') {
-      const customErr = validateHttpsUrlInput(customMirrorUrl, '自定义镜像站 URL');
+      const customErr = validateHttpsUrlInput(customMirrorUrl, '自定义镜像源地址');
       if (customErr) return customErr;
     }
-    if (sourceMode === 'url' || sourceMode === 'local') {
-      return validateSha256Input(expectedSha256);
-    }
     return null;
-  }, [customMirrorUrl, expectedSha256, mirror, sourceMode, sourceUrl]);
+  }, [customMirrorUrl, mirror, sourceMode, sourceUrl]);
 
   const handleSubmitOnlineOrUrl = async () => {
-    if (!transport || idError || sshPortError || urlOrShaError) return;
+    if (!transport || idError || sshPortError || defaultUserError || urlError) return;
     if (sourceMode === 'online' && !selectedDistro) return;
+
+    const endpoint = transport.getHttpEndpoint?.() ?? null;
+    const downloadUrl =
+      sourceMode === 'online' ? (selectedDistro?.downloadUrl?.trim() ?? '') : sourceUrl.trim();
+    if (isTauriRuntime() && endpoint && downloadUrl) {
+      await runAction('从本机缓存创建容器', async () => {
+        const res = await cache.runCachedInstall(
+          buildCachedInstallRequest({
+            endpoint,
+            sourceMode,
+            downloadUrl,
+            selectedDistro,
+            form,
+          }),
+        );
+        setLocalDoneJob(res.job as unknown as ContainerJobProgressPayload);
+        pushToast(
+          res.cacheHit
+            ? `命中本机镜像缓存，已完成部署：${form.containerId.trim()}`
+            : `已下载并缓存镜像，已完成部署：${form.containerId.trim()}`,
+          'success',
+        );
+        await onRefresh();
+      });
+      return;
+    }
+
     await runAction('创建容器任务', async () => {
       await transport.invoke(STRATA_METHODS.CONTAINER_CREATE, {
         id: form.containerId.trim(),
@@ -157,19 +167,7 @@ export function useInstallWorkflow(
           ? { customUrl: customMirrorUrl.trim() }
           : {}),
         ...(sourceMode === 'url' ? { sourceUrl: sourceUrl.trim() } : {}),
-        ...(expectedSha256.trim() ? { expectedSha256: expectedSha256.trim() } : {}),
-        sizeMb: form.sizeGb * 1024,
-        hostname: form.hostname.trim() || form.containerId.trim(),
-        enableSsh: form.enableSsh,
-        ...(form.enableSsh ? { sshPort: Number(form.sshPort) } : {}),
-        sshPublicKeys: form.enableSsh ? parsePublicKeysInput(form.sshPubKeysRaw) : [],
-        autoStart: form.autoStart,
-        setDefault: form.setDefault,
-        hostBridge: form.hostBridge,
-        extraCharDevs: form.extraCharDevs,
-        l5DiagnosticMounts: form.l5DiagnosticMounts,
-        syncAndroidDns: form.syncAndroidDns,
-        noatime: form.noatime,
+        ...buildCommonInstallFields(form),
       });
       pushToast(`已提交安装任务：${form.containerId.trim()}`, 'info');
     });
@@ -177,14 +175,15 @@ export function useInstallWorkflow(
 
   const handleSubmitClone = async () => {
     if (!transport || !cloneSourceId || idError || sshPortError) return;
-    const targetId = form.containerId.trim();
+    const cloneParams = buildCloneContainerParams(
+      cloneSourceId,
+      form.containerId,
+      form.hostname,
+      form.sshPort,
+    );
+    const targetId = cloneParams.targetId;
     await runAction('克隆容器', async () => {
-      await transport.invoke(STRATA_METHODS.CONTAINER_CLONE, {
-        sourceId: cloneSourceId,
-        targetId,
-        hostname: form.hostname.trim() || targetId,
-        ...(form.enableSsh ? { sshPort: Number(form.sshPort) } : {}),
-      });
+      await transport.invoke(STRATA_METHODS.CONTAINER_CLONE, cloneParams);
       if (form.setDefault) {
         await transport.invoke(STRATA_METHODS.CONTAINER_SET_DEFAULT, { id: targetId });
       }
@@ -211,7 +210,8 @@ export function useInstallWorkflow(
   };
 
   const handleUploadLocal = async () => {
-    if (!transport || !selectedFile || idError || sshPortError || urlOrShaError) return;
+    if (!transport || !selectedFile || idError || sshPortError || defaultUserError || urlError)
+      return;
     const ac = new AbortController();
     abortRef.current = ac;
     setLocalDoneJob(null);
@@ -220,19 +220,7 @@ export function useInstallWorkflow(
       const result = await transport.uploadImage({
         containerId: form.containerId.trim(),
         file: selectedFile,
-        sizeMb: form.sizeGb * 1024,
-        hostname: form.hostname.trim() || form.containerId.trim(),
-        enableSsh: form.enableSsh,
-        ...(form.enableSsh ? { sshPort: Number(form.sshPort) } : {}),
-        sshPublicKeys: form.enableSsh ? parsePublicKeysInput(form.sshPubKeysRaw) : [],
-        ...(expectedSha256.trim() ? { expectedSha256: expectedSha256.trim() } : {}),
-        autoStart: form.autoStart,
-        setDefault: form.setDefault,
-        hostBridge: form.hostBridge,
-        extraCharDevs: form.extraCharDevs,
-        l5DiagnosticMounts: form.l5DiagnosticMounts,
-        syncAndroidDns: form.syncAndroidDns,
-        noatime: form.noatime,
+        ...buildCommonInstallFields(form),
         signal: ac.signal,
         onProgress: (loaded, total) => setUploadProgress({ loaded, total }),
       });
@@ -261,8 +249,6 @@ export function useInstallWorkflow(
     setSelectedDistro,
     sourceUrl,
     setSourceUrl,
-    expectedSha256,
-    setExpectedSha256,
     selectedFile,
     setSelectedFile,
     uploadProgress,
@@ -277,9 +263,11 @@ export function useInstallWorkflow(
     isRawImg,
     idError,
     sshPortError,
-    urlOrShaError,
+    defaultUserError,
+    urlError,
     handleSubmitOnlineOrUrl,
     handleSubmitClone,
     handleUploadLocal,
+    cache,
   };
 }

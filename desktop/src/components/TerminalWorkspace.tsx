@@ -1,4 +1,4 @@
-import { Button, cn, EmptyState, useToast } from '@gojona/ui';
+import { Button, cn, EmptyState, useTheme, useToast } from '@gojona/ui';
 import { Terminal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveLaunchSshTarget } from '../lib/sshTarget.ts';
@@ -14,6 +14,7 @@ import { countLeaves, findLeaf, listLeaves, MAX_SPLIT_PANES } from './terminal/s
 import { TerminalSettingsModal } from './terminal/TerminalSettingsModal.tsx';
 import { TerminalTabBar } from './terminal/TerminalTabBar.tsx';
 import { type TerminalShellId, useTerminalPrefs } from './terminal/terminalPrefs.ts';
+import { resolveTerminalTheme } from './terminal/terminalThemes.ts';
 import { useTabSplits } from './terminal/useTabSplits.ts';
 
 export interface TerminalWorkspaceProps {
@@ -48,7 +49,12 @@ export default function TerminalWorkspace({
   onBindSession,
 }: TerminalWorkspaceProps) {
   const { pushToast } = useToast();
+  const { resolvedScheme } = useTheme();
   const { prefs, updatePrefs, stepFontSize, resetFontSize } = useTerminalPrefs();
+  const resolvedTheme = useMemo(
+    () => resolveTerminalTheme(prefs.themeId, resolvedScheme, prefs.translucentGlass),
+    [prefs.themeId, prefs.translucentGlass, resolvedScheme],
+  );
   const [selectedShell, setSelectedShell] = useState<TerminalShellId>(prefs.defaultShell);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const paneActionsRef = useRef<Map<string, TerminalPaneActions>>(new Map());
@@ -177,15 +183,15 @@ export default function TerminalWorkspace({
         onNewTab={requestNewTab}
       />
 
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 p-2.5">
         {tabs.length === 0 || !transport ? (
-          <div className="flex h-full items-center justify-center p-6">
+          <div className="strata-terminal-surface flex h-full items-center justify-center rounded-[var(--radius-card)] p-6">
             <EmptyState
               icon={<Terminal className="size-9" />}
               title="尚未打开终端会话"
               description={
                 runningContainers.length > 0
-                  ? '选择右上角 Shell 预设并点击下方按钮，在运行中的容器内启动现代交互终端。'
+                  ? '点击下方按钮或上方容器标签，即可在运行中的容器内打开终端。'
                   : '请先在「容器」页面启动至少一个容器。'
               }
               action={
@@ -202,46 +208,52 @@ export default function TerminalWorkspace({
             />
           </div>
         ) : (
-          tabs.map((tab) => {
-            const entry = splitMap[tab.id];
-            if (!entry) return null;
-            const tabVisible = visible && tab.id === activeTabId;
-            return (
-              <div key={tab.id} className={cn('h-full w-full', !tabVisible && 'hidden')}>
-                <SplitPaneLayout
-                  root={entry.root}
-                  activePaneId={entry.activePaneId}
-                  onFocusPane={(paneId) => focusPane(tab.id, paneId)}
-                  onSplitPane={(paneId, dir) => splitPane(tab.id, paneId, dir)}
-                  onClosePane={(paneId) => closePane(tab.id, paneId)}
-                  onResizeSplit={(splitId, ratio) => resizeSplit(tab.id, splitId, ratio)}
-                  renderLeaf={(leaf, focused, paneCount) => (
-                    <TerminalPane
-                      key={leaf.id}
-                      transport={transport}
-                      containerId={leaf.containerId}
-                      shell={leaf.shell}
-                      visible={tabVisible}
-                      focused={tabVisible && focused}
-                      canSplit={paneCount < MAX_SPLIT_PANES}
-                      prefs={prefs}
-                      onStepFontSize={stepFontSize}
-                      onResetFontSize={resetFontSize}
-                      onSessionBound={(sid) => bindPaneSession(tab.id, leaf.id, sid)}
-                      onTitleChange={(title) => updatePaneTitle(tab.id, leaf.id, title)}
-                      onMetricsChange={(m) => updatePaneMetrics(leaf.id, m)}
-                      onRegisterActions={(acts) => registerPaneActions(leaf.id, acts)}
-                      onSplitRight={() => splitPane(tab.id, leaf.id, 'horizontal')}
-                      onSplitDown={() => splitPane(tab.id, leaf.id, 'vertical')}
-                      onNewTabShortcut={() => requestNewTab(leaf.containerId)}
-                      onClosePaneShortcut={() => closePane(tab.id, leaf.id)}
-                      onOpenExternalSsh={() => handleOpenExternal(leaf.containerId)}
-                    />
-                  )}
-                />
-              </div>
-            );
-          })
+          <div
+            data-translucent={prefs.translucentGlass ? 'true' : 'false'}
+            className="strata-terminal-surface h-full w-full overflow-hidden rounded-[var(--radius-card)]"
+            style={{ backgroundColor: resolvedTheme.background }}
+          >
+            {tabs.map((tab) => {
+              const entry = splitMap[tab.id];
+              if (!entry) return null;
+              const tabVisible = visible && tab.id === activeTabId;
+              return (
+                <div key={tab.id} className={cn('h-full w-full', !tabVisible && 'hidden')}>
+                  <SplitPaneLayout
+                    root={entry.root}
+                    activePaneId={entry.activePaneId}
+                    onFocusPane={(paneId) => focusPane(tab.id, paneId)}
+                    onSplitPane={(paneId, dir) => splitPane(tab.id, paneId, dir)}
+                    onClosePane={(paneId) => closePane(tab.id, paneId)}
+                    onResizeSplit={(splitId, ratio) => resizeSplit(tab.id, splitId, ratio)}
+                    renderLeaf={(leaf, focused, paneCount) => (
+                      <TerminalPane
+                        key={leaf.id}
+                        transport={transport}
+                        containerId={leaf.containerId}
+                        shell={leaf.shell}
+                        visible={tabVisible}
+                        focused={tabVisible && focused}
+                        canSplit={paneCount < MAX_SPLIT_PANES}
+                        prefs={prefs}
+                        onStepFontSize={stepFontSize}
+                        onResetFontSize={resetFontSize}
+                        onSessionBound={(sid) => bindPaneSession(tab.id, leaf.id, sid)}
+                        onTitleChange={(title) => updatePaneTitle(tab.id, leaf.id, title)}
+                        onMetricsChange={(m) => updatePaneMetrics(leaf.id, m)}
+                        onRegisterActions={(acts) => registerPaneActions(leaf.id, acts)}
+                        onSplitRight={() => splitPane(tab.id, leaf.id, 'horizontal')}
+                        onSplitDown={() => splitPane(tab.id, leaf.id, 'vertical')}
+                        onNewTabShortcut={() => requestNewTab(leaf.containerId)}
+                        onClosePaneShortcut={() => closePane(tab.id, leaf.id)}
+                        onOpenExternalSsh={() => handleOpenExternal(leaf.containerId)}
+                      />
+                    )}
+                  />
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
@@ -253,7 +265,6 @@ export default function TerminalWorkspace({
           cols={activePaneMetrics?.cols ?? 0}
           rows={activePaneMetrics?.rows ?? 0}
           fontSize={prefs.fontSize}
-          rendererKind={activePaneMetrics?.rendererKind ?? 'dom'}
           backpressured={activePaneMetrics?.backpressured}
           canSplit={activePaneCount < MAX_SPLIT_PANES}
           canExternalSsh={runningContainers.length > 0}

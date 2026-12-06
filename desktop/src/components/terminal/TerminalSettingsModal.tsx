@@ -8,7 +8,6 @@ import {
   TERMINAL_SHELL_OPTIONS,
   type TerminalCursorStyle,
   type TerminalPrefs,
-  type TerminalRendererPref,
   type TerminalShellId,
 } from './terminalPrefs.ts';
 import { TERMINAL_THEME_OPTIONS, type TerminalThemeId } from './terminalThemes.ts';
@@ -74,9 +73,7 @@ export function TerminalSettingsModal({
         <div className="flex flex-col gap-4 overflow-y-auto p-4 strata-scroll">
           {/* Theme selector */}
           <div className="space-y-2">
-            <div className="text-xs font-medium text-[var(--text-secondary)]">
-              配色方案（16 色 ANSI）
-            </div>
+            <div className="text-xs font-medium text-[var(--text-secondary)]">配色方案</div>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               {TERMINAL_THEME_OPTIONS.map((opt) => {
                 const selected = prefs.themeId === opt.id;
@@ -86,7 +83,7 @@ export function TerminalSettingsModal({
                     type="button"
                     onClick={() => onUpdate({ themeId: opt.id as TerminalThemeId })}
                     className={cn(
-                      'flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors',
+                      'flex items-center justify-between rounded-[var(--radius-control)] border px-3 py-2 text-left transition-colors',
                       selected
                         ? 'border-[var(--accent)] bg-[var(--accent)]/12'
                         : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[var(--border-subtle)]',
@@ -146,7 +143,7 @@ export function TerminalSettingsModal({
                       type="button"
                       onClick={() => onUpdate({ lineHeight: lh })}
                       className={cn(
-                        'rounded px-2 py-1 font-mono text-[11px] transition-colors',
+                        'rounded-[var(--radius-control)] px-2 py-1 font-mono text-[11px] transition-colors',
                         prefs.lineHeight === lh
                           ? 'bg-[var(--accent)] text-white'
                           : 'bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -194,17 +191,12 @@ export function TerminalSettingsModal({
 
             <SettingRow
               variant="plain"
-              title="渲染引擎"
-              description="WebGL2 性能最佳；如遇驱动异常可切换为 DOM 兼容渲染"
+              title="毛玻璃透明背景"
+              description="终端画布透出窗口 Frosted Glass 材质，关闭则使用纯色底"
               control={
-                <SegmentedControl<TerminalRendererPref>
-                  size="sm"
-                  value={prefs.renderer}
-                  onValueChange={(val) => onUpdate({ renderer: val })}
-                  options={[
-                    { value: 'webgl', label: 'WebGL2' },
-                    { value: 'dom', label: 'DOM' },
-                  ]}
+                <Switch
+                  checked={prefs.translucentGlass}
+                  onCheckedChange={(checked) => onUpdate({ translucentGlass: checked })}
                 />
               }
             />
@@ -215,12 +207,12 @@ export function TerminalSettingsModal({
             <SettingRow
               variant="plain"
               title="默认新建 Shell"
-              description="新标签页或快捷分屏默认使用的交互式 Shell"
+              description="新标签页或快捷分屏默认使用的命令行环境"
               control={
                 <select
                   value={prefs.defaultShell}
                   onChange={(ev) => onUpdate({ defaultShell: ev.target.value as TerminalShellId })}
-                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                  className="rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 >
                   {TERMINAL_SHELL_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>

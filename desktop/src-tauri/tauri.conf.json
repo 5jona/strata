@@ -10,18 +10,8 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Strata Desktop",
-        "width": 1240,
-        "height": 820,
-        "minWidth": 920,
-        "minHeight": 620,
-        "resizable": true,
-        "decorations": true
-      }
-    ],
+    "macOSPrivateApi": true,
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' http: ws:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
     }

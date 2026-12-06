@@ -160,7 +160,7 @@ test('MockStrataTransport interactive PTY emits prompt and executes preview comm
   transport.dispose();
 });
 
-test('MockStrataTransport supports tools.* RPC, ColorOS blocklist, secret masking, and task streaming', async () => {
+test('MockStrataTransport supports tools.* RPC, core package protection, capabilities, and task streaming', async () => {
   const transport = new MockStrataTransport('mock-tablet');
   const events = [];
   const unsub = transport.subscribe((ev) => events.push(ev));
@@ -169,17 +169,33 @@ test('MockStrataTransport supports tools.* RPC, ColorOS blocklist, secret maskin
   assert.equal(status.mise.installed, true);
   assert.equal(status.layoutCompliant, true);
 
-  const catalog = await transport.invoke(STRATA_METHODS.TOOLS_CATALOG, { container: 'main' });
-  assert.ok(catalog.bundles.some((b) => b.id === 'core-dev'));
-  assert.ok(catalog.entries.some((e) => e.id === 'python'));
+  const initialList = await transport.invoke(STRATA_METHODS.TOOLS_LIST, { container: 'main' });
+  assert.ok(Array.isArray(initialList.items));
+
+  const caps = await transport.invoke(STRATA_METHODS.DAEMON_CAPABILITIES);
+  assert.equal(caps.pidNs, true);
+  assert.equal(caps.userNs, true);
+  assert.equal(caps.ipcNs, true);
+  assert.equal(caps.posixMqueue, true);
+  assert.equal(caps.idmappedMounts, true);
+  assert.equal(caps.tmpfsXattr, true);
+  assert.equal(caps.containerExemptionPresent, true);
+  assert.equal(caps.systemdReady, true);
+
+  const installSshTask = await transport.invoke(STRATA_METHODS.TOOLS_INSTALL, {
+    container: 'main',
+    manager: 'apt',
+    packages: ['openssh-server', 'sudo'],
+    pin: false,
+  });
+  assert.ok(installSshTask.taskId.startsWith('task-'));
 
   await assert.rejects(
     () =>
-      transport.invoke(STRATA_METHODS.TOOLS_INSTALL, {
+      transport.invoke(STRATA_METHODS.TOOLS_UNINSTALL, {
         container: 'main',
         manager: 'apt',
         packages: ['openssh-server'],
-        pin: false,
       }),
     (err) => err instanceof StrataRpcError && err.code === -32602,
   );
@@ -189,10 +205,18 @@ test('MockStrataTransport supports tools.* RPC, ColorOS blocklist, secret maskin
       transport.invoke(STRATA_METHODS.TOOLS_UNINSTALL, {
         container: 'main',
         manager: 'apt',
-        packages: ['dropbear-bin'],
+        packages: ['systemd'],
       }),
     (err) => err instanceof StrataRpcError && err.code === -32602,
   );
+
+  const patched = await transport.invoke(STRATA_METHODS.CONTAINER_CONFIG_PATCH, {
+    container: 'main',
+    initMode: 'lightweight',
+    defaultUser: 'devuser',
+  });
+  assert.equal(patched.config.initMode, 'lightweight');
+  assert.equal(patched.config.defaultUser, 'devuser');
 
   const cfgUpdated = await transport.invoke(STRATA_METHODS.TOOLS_CONFIG_SET, {
     container: 'main',

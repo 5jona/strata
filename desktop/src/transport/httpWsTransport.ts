@@ -73,6 +73,10 @@ export class HttpWsTransport implements StrataTransport {
     return this.token ? { Authorization: `Bearer ${this.token}` } : {};
   }
 
+  getHttpEndpoint(): { baseUrl: string; token: string } {
+    return { baseUrl: this.baseUrl, token: this.token };
+  }
+
   private wsSubprotocols(): string[] {
     return this.token ? [`strata-auth.${this.token}`] : [];
   }

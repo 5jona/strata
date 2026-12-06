@@ -21,7 +21,14 @@ export const TERMINAL_SHELL_OPTIONS: TerminalShellOption[] = [
 ];
 
 export const TERMINAL_FONT_FAMILY =
-  "'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei', monospace";
+  "'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'Consolas', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei', monospace";
+
+/** Forces xterm's DOM renderer over translucent glass to preserve ClearType subpixel AA. */
+export function resolveEffectiveRenderer(
+  prefs: Pick<TerminalPrefs, 'renderer' | 'translucentGlass'>,
+): TerminalRendererPref {
+  return prefs.translucentGlass ? 'dom' : prefs.renderer;
+}
 
 export const MIN_FONT_SIZE = 11;
 export const MAX_FONT_SIZE = 22;
@@ -39,6 +46,7 @@ export interface TerminalPrefs {
   copyOnSelect: boolean;
   rightClickPaste: boolean;
   defaultShell: TerminalShellId;
+  translucentGlass: boolean;
 }
 
 export const DEFAULT_TERMINAL_PREFS: TerminalPrefs = {
@@ -51,6 +59,7 @@ export const DEFAULT_TERMINAL_PREFS: TerminalPrefs = {
   copyOnSelect: false,
   rightClickPaste: false,
   defaultShell: 'auto',
+  translucentGlass: true,
 };
 
 const STORAGE_KEY = 'strata-desktop:terminal-prefs:v1';
@@ -128,6 +137,10 @@ export function loadTerminalPrefs(): TerminalPrefs {
         parsed.defaultShell && VALID_SHELLS.has(parsed.defaultShell)
           ? parsed.defaultShell
           : DEFAULT_TERMINAL_PREFS.defaultShell,
+      translucentGlass:
+        typeof parsed.translucentGlass === 'boolean'
+          ? parsed.translucentGlass
+          : DEFAULT_TERMINAL_PREFS.translucentGlass,
     };
   } catch {
     return { ...DEFAULT_TERMINAL_PREFS };

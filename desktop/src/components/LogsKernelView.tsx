@@ -1,4 +1,13 @@
-import { Badge, Button, Card, LogConsole, type LogEntry, SegmentedControl } from '@gojona/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  copyTextWithFallback,
+  LogConsole,
+  type LogEntry,
+  SegmentedControl,
+  Switch,
+} from '@gojona/ui';
 import { CheckCircle2, Cpu, RefreshCw, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { StrataTransport } from '../transport/httpWsTransport.ts';
@@ -11,39 +20,34 @@ export interface LogsKernelViewProps {
   containers: ContainerStatusSnapshot[];
 }
 
-interface CapItem {
+const KERNEL_CAPS_LIST: ReadonlyArray<{
   key: keyof Omit<KernelCapabilitiesResult, 'kernelRelease'>;
   label: string;
-  tier: 'stock-gki' | 'tier2';
-  hint: string;
-}
-
-const CAP_MATRIX: CapItem[] = [
-  { key: 'pidNs', label: 'PID 命名空间', tier: 'stock-gki', hint: '进程隔离' },
-  { key: 'ipcNs', label: 'IPC 命名空间', tier: 'stock-gki', hint: 'POSIX 消息隔离' },
-  { key: 'netNs', label: 'Network 命名空间', tier: 'stock-gki', hint: '独立网络栈' },
-  { key: 'userNs', label: 'User 命名空间', tier: 'stock-gki', hint: '非特权映射' },
-  { key: 'overlayFs', label: 'OverlayFS', tier: 'stock-gki', hint: '联合挂载层' },
-  { key: 'fuseFs', label: 'FUSE 文件系统', tier: 'stock-gki', hint: '用户态挂载' },
-  { key: 'cgroupV2', label: 'cgroup v2', tier: 'stock-gki', hint: '资源控制与排空' },
-  { key: 'cgroupBpf', label: 'cgroup BPF', tier: 'stock-gki', hint: '内核级网络与行为追踪' },
-  { key: 'ioUring', label: 'io_uring', tier: 'stock-gki', hint: '异步 I/O 加速' },
-  { key: 'sysvIpc', label: 'SYSVIPC', tier: 'tier2', hint: 'PostgreSQL / Chromium 共享内存' },
-  { key: 'cgroupPids', label: 'cgroup pids 控制器', tier: 'tier2', hint: '防止进程过多导致卡死' },
-  { key: 'devtmpfs', label: 'devtmpfs', tier: 'tier2', hint: 'systemd / udev 设备树' },
-  { key: 'kvm', label: 'KVM 硬件虚拟化', tier: 'tier2', hint: '嵌套虚拟机加速' },
-  { key: 'systemdReady', label: 'systemd 就绪', tier: 'tier2', hint: '完整系统初始化栈' },
-  { key: 'dockerReady', label: 'Docker 引擎就绪', tier: 'tier2', hint: '直接运行容器引擎支持' },
+}> = [
+  { key: 'pidNs', label: 'PID_NS' },
+  { key: 'userNs', label: 'USER_NS' },
+  { key: 'ipcNs', label: 'IPC_NS' },
+  { key: 'posixMqueue', label: 'POSIX Mqueue' },
+  { key: 'idmappedMounts', label: 'ID-Mapped 挂载' },
+  { key: 'tmpfsXattr', label: 'Tmpfs xattr' },
+  { key: 'containerExemptionPresent', label: 'OEM 安全钩子豁免' },
+  { key: 'systemdReady', label: 'systemd 就绪' },
+  { key: 'cgroupV2', label: 'cgroup v2' },
+  { key: 'netNs', label: 'NET_NS' },
+  { key: 'overlayFs', label: 'OverlayFS' },
+  { key: 'fuseFs', label: 'FUSE' },
+  { key: 'ioUring', label: 'io_uring' },
+  { key: 'dockerReady', label: 'Docker 就绪' },
 ];
 
 /**
- * Diagnostics view rendering `daemon.capabilities` Kernel Capability Matrix
- * (Stock GKI vs Tier 2) and live `stratad` / container log streams.
+ * Runtime log viewer and kernel container capability matrix for daemon and containers.
  */
 export function LogsKernelView({ transport, capabilities, containers }: LogsKernelViewProps) {
   const [logSource, setLogSource] = useState<'daemon' | string>('daemon');
   const [lines, setLines] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(true);
 
   const loadLogs = useCallback(async () => {
     if (!transport) return;
@@ -85,83 +89,80 @@ export function LogsKernelView({ transport, capabilities, containers }: LogsKern
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-5 strata-scroll">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-[var(--text-primary)]">日志与内核</h1>
+          <h1 className="text-lg font-semibold text-[var(--text-primary)]">运行日志与内核能力</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            查看当前设备内核对容器特性的支持情况，并实时排查后台服务与容器运行日志
+            查看后台服务与各容器的实时输出，并检查当前内核容器特性支持状态
           </p>
         </div>
-        <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadLogs()}>
-          <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-          刷新日志
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            <Switch checked={autoScroll} onCheckedChange={setAutoScroll} />
+            <span>自动滚动</span>
+          </div>
+          <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadLogs()}>
+            <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+            刷新日志
+          </Button>
+        </div>
       </div>
 
-      {/* Kernel Capability Matrix */}
-      <Card className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Cpu className="size-4 text-[var(--accent)]" />
-            <span className="text-sm font-semibold text-[var(--text-primary)]">内核支持情况</span>
+      {capabilities && (
+        <Card className="flex flex-col gap-2.5 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cpu className="size-4 text-[var(--accent)]" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                内核容器能力探测
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="neutral">{capabilities.kernelRelease}</Badge>
+              <Badge variant={capabilities.systemdReady ? 'success' : 'accent'}>
+                {capabilities.systemdReady ? '完整 Linux 环境' : '轻量兼容模式'}
+              </Badge>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="neutral">{capabilities?.kernelRelease ?? '等待探测…'}</Badge>
-            <Badge variant={capabilities?.dockerReady ? 'success' : 'accent'}>
-              {capabilities?.dockerReady ? '已启用增强内核特性' : '标准 Android GKI 兼容模式'}
-            </Badge>
+          <div className="flex flex-wrap gap-1.5">
+            {KERNEL_CAPS_LIST.map(({ key, label }) => {
+              const supported = capabilities[key];
+              return (
+                <span
+                  key={key}
+                  className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                >
+                  {supported ? (
+                    <CheckCircle2 className="size-3 text-[var(--success)]" />
+                  ) : (
+                    <XCircle className="size-3 text-[var(--text-secondary)] opacity-50" />
+                  )}
+                  {label}
+                </span>
+              );
+            })}
           </div>
-        </div>
+        </Card>
+      )}
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {CAP_MATRIX.map((cap) => {
-            const supported = capabilities ? capabilities[cap.key] : false;
-            return (
-              <div
-                key={cap.key}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-xs font-medium text-[var(--text-primary)]">
-                      {cap.label}
-                    </span>
-                    <Badge variant={cap.tier === 'stock-gki' ? 'neutral' : 'accent'}>
-                      {cap.tier === 'stock-gki' ? '标准 GKI' : '增强特性'}
-                    </Badge>
-                  </div>
-                  <div className="truncate text-[11px] text-[var(--text-secondary)]">
-                    {cap.hint}
-                  </div>
-                </div>
-                {supported ? (
-                  <CheckCircle2 className="size-4 shrink-0 text-[var(--success)]" />
-                ) : (
-                  <XCircle className="size-4 shrink-0 text-[var(--text-secondary)] opacity-60" />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
-      {/* Log Source Switcher + Console */}
       <div className="flex items-center justify-between gap-2">
         <SegmentedControl
           size="sm"
           value={logSource}
           onValueChange={setLogSource}
           options={[
-            { value: 'daemon', label: '后台服务日志' },
+            { value: 'daemon', label: '后台日志' },
             ...containers.map((c) => ({ value: c.id, label: `容器 ${c.id}` })),
           ]}
         />
       </div>
 
       <LogConsole
-        title={logSource === 'daemon' ? 'Strata 后台服务日志' : `容器 ${logSource} SSH 日志`}
+        title={logSource === 'daemon' ? '后台运行日志' : `容器 ${logSource} 日志`}
         entries={entries}
         searchable
         filterable
-        maxHeightClassName="max-h-[420px]"
+        autoScroll={autoScroll}
+        onCopy={(text) => copyTextWithFallback(text)}
+        maxHeightClassName="max-h-[460px]"
         emptyMessage="暂无日志记录"
       />
     </div>

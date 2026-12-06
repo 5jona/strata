@@ -1,21 +1,8 @@
-import {
-  Button,
-  Card,
-  Input,
-  SegmentedControl,
-  SettingRow,
-  StatusBanner,
-  Switch,
-} from '@gojona/ui';
+import { Button, Card, Input, SettingRow, StatusBanner, Switch } from '@gojona/ui';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import {
-  formatEnvLines,
-  parseCommandArgv,
-  parseEnvLines,
-  validateServiceSpec,
-} from '../lib/format.ts';
-import type { ContainerServiceSpec, ServiceRestartPolicy } from '../types/protocol.ts';
+import { parseCommandArgv, validateServiceSpec } from '../lib/format.ts';
+import type { ContainerServiceSpec } from '../types/protocol.ts';
 
 export interface ServiceModalProps {
   open: boolean;
@@ -26,8 +13,19 @@ export interface ServiceModalProps {
   onSubmit: (spec: ContainerServiceSpec) => Promise<void>;
 }
 
+function deriveServiceId(rawName: string): string {
+  const slug = rawName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  if (slug && /^[a-z0-9]/.test(slug)) return slug;
+  return `svc-${Date.now().toString(36)}`;
+}
+
 /**
- * Form modal for creating or editing a managed auto-starting container background service.
+ * Simplified modal for creating or editing a container background service.
  */
 export function ServiceModal({
   open,
@@ -37,40 +35,25 @@ export function ServiceModal({
   onClose,
   onSubmit,
 }: ServiceModalProps) {
-  const [id, setId] = useState('');
   const [name, setName] = useState('');
   const [command, setCommand] = useState('');
   const [workdir, setWorkdir] = useState('/root');
-  const [envText, setEnvText] = useState('');
   const [autoStart, setAutoStart] = useState(true);
-  const [restartPolicy, setRestartPolicy] = useState<ServiceRestartPolicy>('on-failure');
-  const [maxRestarts, setMaxRestarts] = useState('5');
-  const [backoffMs, setBackoffMs] = useState('2000');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
     if (initialSpec) {
-      setId(initialSpec.id);
       setName(initialSpec.name);
       setCommand(initialSpec.command.join(' '));
       setWorkdir(initialSpec.workdir ?? '/root');
-      setEnvText(formatEnvLines(initialSpec.env));
       setAutoStart(initialSpec.autoStart);
-      setRestartPolicy(initialSpec.restartPolicy);
-      setMaxRestarts(String(initialSpec.maxRestarts));
-      setBackoffMs(String(initialSpec.backoffMs));
     } else {
-      setId('');
       setName('');
       setCommand('');
       setWorkdir('/root');
-      setEnvText('');
       setAutoStart(true);
-      setRestartPolicy('on-failure');
-      setMaxRestarts('5');
-      setBackoffMs('2000');
     }
   }, [initialSpec, open]);
 
@@ -78,15 +61,15 @@ export function ServiceModal({
 
   const handleSave = async () => {
     const spec: ContainerServiceSpec = {
-      id: id.trim(),
+      id: initialSpec?.id ?? deriveServiceId(name),
       name: name.trim(),
       command: parseCommandArgv(command),
       ...(workdir.trim() ? { workdir: workdir.trim() } : {}),
-      env: parseEnvLines(envText),
+      env: initialSpec?.env ?? {},
       autoStart,
-      restartPolicy,
-      maxRestarts: Number(maxRestarts) || 0,
-      backoffMs: Number(backoffMs) || 2000,
+      restartPolicy: initialSpec?.restartPolicy ?? 'on-failure',
+      maxRestarts: initialSpec?.maxRestarts ?? 5,
+      backoffMs: initialSpec?.backoffMs ?? 3000,
     };
     const validationErr = validateServiceSpec(spec);
     if (validationErr) {
@@ -103,14 +86,14 @@ export function ServiceModal({
       role="dialog"
       aria-modal="true"
     >
-      <Card className="flex w-full max-w-lg flex-col gap-3.5 p-5">
+      <Card className="flex w-full max-w-md flex-col gap-3.5 p-5">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold text-[var(--text-primary)]">
-              {initialSpec ? `编辑托管服务 · ${initialSpec.id}` : `新增托管服务 · ${containerId}`}
+              {initialSpec ? `编辑服务 · ${initialSpec.name}` : `添加后台服务 · ${containerId}`}
             </h3>
             <p className="text-xs text-[var(--text-secondary)]">
-              由 Strata 后台服务原生守护，支持开机自启、异常自动重启与独立日志采集
+              设置后台运行的程序命令，支持随容器启动自动运行
             </p>
           </div>
           <Button size="icon-sm" variant="ghost" aria-label="关闭" onClick={onClose}>
@@ -120,82 +103,34 @@ export function ServiceModal({
 
         {error && <StatusBanner tone="danger" title={error} />}
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-[var(--text-secondary)]">服务 ID</span>
-            <Input
-              mono
-              disabled={Boolean(initialSpec)}
-              value={id}
-              placeholder="例如：rsshub"
-              onChange={(e) => setId(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-[var(--text-secondary)]">显示名称</span>
-            <Input
-              value={name}
-              placeholder="例如：RSSHub 订阅服务"
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-[var(--text-secondary)]">服务名称</span>
+          <Input
+            value={name}
+            placeholder="例如：个人博客服务"
+            onChange={(e) => setName(e.target.value)}
+          />
         </div>
 
         <div className="flex flex-col gap-1">
-          <span className="text-xs text-[var(--text-secondary)]">启动命令（argv 空格分隔）</span>
+          <span className="text-xs text-[var(--text-secondary)]">启动命令</span>
           <Input
             mono
             value={command}
-            placeholder="node /opt/rsshub/dist/index.mjs"
+            placeholder="例如：python3 -m http.server 8080"
             onChange={(e) => setCommand(e.target.value)}
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-[var(--text-secondary)]">工作目录</span>
-            <Input mono value={workdir} onChange={(e) => setWorkdir(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-[var(--text-secondary)]">最大重启次数</span>
-            <Input mono value={maxRestarts} onChange={(e) => setMaxRestarts(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-[var(--text-secondary)]">退避间隔 (ms)</span>
-            <Input mono value={backoffMs} onChange={(e) => setBackoffMs(e.target.value)} />
-          </div>
-        </div>
-
         <div className="flex flex-col gap-1">
-          <span className="text-xs text-[var(--text-secondary)]">重启策略</span>
-          <SegmentedControl
-            value={restartPolicy}
-            onValueChange={setRestartPolicy}
-            size="sm"
-            fullWidth
-            options={[
-              { value: 'on-failure', label: '失败时重启' },
-              { value: 'always', label: '始终重启' },
-              { value: 'never', label: '从不重启' },
-            ]}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-[var(--text-secondary)]">环境变量（每行 KEY=VALUE）</span>
-          <textarea
-            rows={3}
-            value={envText}
-            onChange={(e) => setEnvText(e.target.value)}
-            placeholder={'PORT=1200\nNODE_ENV=production'}
-            className="w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2.5 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          />
+          <span className="text-xs text-[var(--text-secondary)]">工作目录</span>
+          <Input mono value={workdir} onChange={(e) => setWorkdir(e.target.value)} />
         </div>
 
         <SettingRow
           variant="plain"
           title="开机自启"
-          description="容器启动后自动拉起该后台服务"
+          description="容器启动后自动运行该服务"
           control={<Switch checked={autoStart} onCheckedChange={setAutoStart} />}
         />
 

@@ -1,22 +1,16 @@
 import { useToast } from '@gojona/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { formatBytes } from '../../lib/format.ts';
 import type { StrataTransport } from '../../transport/httpWsTransport.ts';
 import type {
   InstalledToolItem,
   ToolManagerKind,
-  ToolMirrorPreset,
-  ToolsBootstrapProfile,
-  ToolsCatalogResult,
-  ToolsConfigResult,
-  ToolsConfigSetParams,
-  ToolsDoctorResult,
   ToolsListResult,
   ToolsStatusResult,
   ToolUseScope,
 } from '../../types/protocol.ts';
 import { STRATA_EVENTS, STRATA_METHODS } from '../../types/rpc.ts';
 import type { ActiveToolTaskState } from './TaskStreamDrawer.tsx';
+import { groupInstalledTools } from './toolHelpers.ts';
 
 export type ToolsRunAction = <T>(
   label: string,
@@ -30,39 +24,23 @@ export function useToolsData(
   selectedContainer: string,
   containerCount: number,
   activeContainerRunning: boolean,
-  checkOutdated: boolean,
-  catalogQuery: string,
   runAction: ToolsRunAction,
   onRefresh?: () => Promise<void> | void,
-  configPathOverride?: string,
 ) {
   const { pushToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updatesChecked, setUpdatesChecked] = useState(false);
   const [status, setStatus] = useState<ToolsStatusResult | null>(null);
   const [listResult, setListResult] = useState<ToolsListResult | null>(null);
-  const [catalog, setCatalog] = useState<ToolsCatalogResult | null>(null);
-  const [config, setConfig] = useState<ToolsConfigResult | null>(null);
-  const [doctor, setDoctor] = useState<ToolsDoctorResult | null>(null);
   const [tasks, setTasks] = useState<ActiveToolTaskState[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(true);
 
-  const loadCatalog = useCallback(async () => {
-    if (!transport || !selectedContainer || containerCount === 0) return;
-    try {
-      const cat = await transport.invoke(STRATA_METHODS.TOOLS_CATALOG, {
-        container: selectedContainer,
-        ...(catalogQuery.trim() ? { query: catalogQuery.trim() } : {}),
-      });
-      setCatalog(cat);
-    } catch {
-      // Keep previous catalog snapshot on transient query error
-    }
-  }, [catalogQuery, containerCount, selectedContainer, transport]);
-
   const loadOverview = useCallback(async () => {
     if (!transport || !selectedContainer || containerCount === 0) return;
     setBusy(true);
+    setUpdatesChecked(false);
     try {
       const st = await transport.invoke(STRATA_METHODS.TOOLS_STATUS, {
         container: selectedContainer,
@@ -70,46 +48,42 @@ export function useToolsData(
       setStatus(st);
       if (!activeContainerRunning) {
         setListResult(null);
-        setConfig(null);
-        setDoctor(null);
         return;
       }
-      const [ls, cfg, doc] = await Promise.all([
-        transport
-          .invoke(STRATA_METHODS.TOOLS_LIST, { container: selectedContainer, checkOutdated })
-          .catch(() => null),
-        transport
-          .invoke(STRATA_METHODS.TOOLS_CONFIG_GET, {
-            container: selectedContainer,
-            ...(configPathOverride ? { configPath: configPathOverride } : {}),
-          })
-          .catch(() => null),
-        transport
-          .invoke(STRATA_METHODS.TOOLS_DOCTOR, { container: selectedContainer })
-          .catch(() => null),
-      ]);
+      const ls = await transport
+        .invoke(STRATA_METHODS.TOOLS_LIST, { container: selectedContainer, checkOutdated: false })
+        .catch(() => null);
       if (ls) setListResult(ls);
-      if (cfg) setConfig(cfg);
-      if (doc) setDoctor(doc);
     } finally {
       setBusy(false);
     }
-  }, [
-    activeContainerRunning,
-    checkOutdated,
-    configPathOverride,
-    containerCount,
-    selectedContainer,
-    transport,
-  ]);
+  }, [activeContainerRunning, containerCount, selectedContainer, transport]);
+
+  const checkForUpdates = useCallback(async () => {
+    if (!transport || !selectedContainer || !activeContainerRunning) return;
+    setCheckingUpdates(true);
+    try {
+      const ls = await transport.invoke(STRATA_METHODS.TOOLS_LIST, {
+        container: selectedContainer,
+        checkOutdated: true,
+      });
+      setListResult(ls);
+      setUpdatesChecked(true);
+      const count = groupInstalledTools(ls.items).filter((g) => g.activeItem.outdated).length;
+      pushToast(
+        count > 0 ? `发现 ${count} 项可更新` : '所有工具均已是最新版本',
+        count > 0 ? 'info' : 'success',
+      );
+    } catch (err) {
+      pushToast(`检查更新失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }, [activeContainerRunning, pushToast, selectedContainer, transport]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
-
-  useEffect(() => {
-    void loadCatalog();
-  }, [loadCatalog]);
 
   useEffect(() => {
     if (!transport) return;
@@ -169,16 +143,14 @@ export function useToolsData(
     name: string,
     version: string,
     scope: ToolUseScope,
-    configPath?: string,
   ) =>
-    void startTask(`切换 ${name}@${version}`, (t) =>
+    void startTask(`切换 ${name} 到 ${version}`, (t) =>
       t.invoke(STRATA_METHODS.TOOLS_USE, {
         container: selectedContainer,
         manager,
         name,
         version,
         scope,
-        ...(configPath ? { configPath } : {}),
       }),
     );
 
@@ -187,7 +159,7 @@ export function useToolsData(
       item.manager === 'mise' || item.backend === 'uv-python'
         ? `${item.name}@${item.version}`
         : item.name;
-    void startTask(`卸载 ${pkgSpec}`, (t) =>
+    void startTask(`卸载 ${item.name}`, (t) =>
       t.invoke(STRATA_METHODS.TOOLS_UNINSTALL, {
         container: selectedContainer,
         manager: item.manager,
@@ -197,11 +169,11 @@ export function useToolsData(
   };
 
   const upgradeAllTools = () =>
-    void startTask('升级全部过期工具', (t) =>
+    void startTask('升级全部可更新工具', (t) =>
       t.invoke(STRATA_METHODS.TOOLS_UPGRADE, {
         container: selectedContainer,
         packages: [],
-        bump: false,
+        bump: true,
       }),
     );
 
@@ -211,7 +183,7 @@ export function useToolsData(
         container: selectedContainer,
         manager: item.manager,
         packages: [item.name],
-        bump: false,
+        bump: true,
       }),
     );
 
@@ -223,53 +195,16 @@ export function useToolsData(
       await onRefresh?.();
     });
 
-  const bootstrapTools = (profile: ToolsBootstrapProfile, mirrorPreset: ToolMirrorPreset) =>
-    void startTask(`初始化工具链 (${profile})`, (t) =>
-      t.invoke(STRATA_METHODS.TOOLS_BOOTSTRAP, {
-        container: selectedContainer,
-        profile,
-        mirrorPreset,
-      }),
-    );
-
-  const cleanCache = () =>
-    transport &&
-    void runAction('清理工具缓存', async () => {
-      const res = await transport.invoke(STRATA_METHODS.TOOLS_CACHE_CLEAN, {
-        container: selectedContainer,
-        cleanMise: true,
-        cleanUv: true,
-        cleanApt: true,
-        pruneUnused: false,
-      });
-      pushToast(`已释放缓存 ${formatBytes(res.freedBytes)}`, 'success');
-      await loadOverview();
-    });
-
-  const saveConfig = async (params: ToolsConfigSetParams) => {
-    if (!transport) return;
-    setBusy(true);
-    const updated = await runAction('保存镜像与工具配置', () =>
-      transport.invoke(STRATA_METHODS.TOOLS_CONFIG_SET, params),
-    );
-    if (updated) {
-      setConfig(updated);
-      pushToast('工具环境配置已更新', 'success');
-    }
-    setBusy(false);
-  };
-
   const cancelTask = (taskId: string) =>
     transport &&
     void runAction('取消任务', () => transport.invoke(STRATA_METHODS.TASK_CANCEL, { taskId }));
 
   return {
     busy,
+    checkingUpdates,
+    updatesChecked,
     status,
     listResult,
-    catalog,
-    config,
-    doctor,
     tasks,
     setTasks,
     activeTaskId,
@@ -277,15 +212,13 @@ export function useToolsData(
     drawerOpen,
     setDrawerOpen,
     loadOverview,
+    checkForUpdates,
     installTools,
     switchToolVersion,
     uninstallToolVersion,
     upgradeAllTools,
     upgradeTool,
     startContainer,
-    bootstrapTools,
-    cleanCache,
-    saveConfig,
     cancelTask,
   };
 }

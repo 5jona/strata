@@ -11,12 +11,7 @@ import type {
   ToolVersionOption,
 } from '../types/protocol.ts';
 import { STRATA_EVENTS, StrataRpcError } from '../types/rpc.ts';
-import {
-  MOCK_MISE_REGISTRY_EXTRAS,
-  MOCK_TOOL_BUNDLES,
-  MOCK_TOOL_CATALOG,
-  MOCK_TOOL_VERSIONS_MAP,
-} from './mockCatalogData.ts';
+import { MOCK_TOOL_VERSIONS_MAP } from './mockCatalogData.ts';
 import type { MockContainerRecord } from './mockData.ts';
 import type { MockRuntimeContext } from './mockHandlers.ts';
 
@@ -154,12 +149,11 @@ export function applyMockToolUse(
     }
   }
   if (!found) {
-    const cat = MOCK_TOOL_CATALOG.find((c) => c.id === params.name);
     rec.tools.items.push({
       id: `${params.manager}:${params.name}@${params.version}`,
       name: params.name,
       manager: params.manager,
-      group: cat?.group ?? 'cli-dev',
+      group: 'cli-dev',
       version: params.version,
       requestedVersion: params.version,
       outdated: false,
@@ -174,13 +168,7 @@ export function applyMockToolUse(
 }
 
 export function applyMockToolInstall(rec: MockContainerRecord, params: ToolsInstallParams) {
-  const targets: Array<[ToolManagerKind, string]> =
-    params.manager === 'bundle'
-      ? (MOCK_TOOL_BUNDLES.find((b) => b.id === params.packages[0])?.tools ?? []).map((t) => {
-          const [m, s] = t.split(':');
-          return [(m as ToolManagerKind) || 'mise', s ?? t];
-        })
-      : params.packages.map((s) => [params.manager, s]);
+  const targets: Array<[ToolManagerKind, string]> = params.packages.map((s) => [params.manager, s]);
   for (const [mgr, spec] of targets) {
     const [name, ver] = splitMockToolSpec(spec);
     const resolvedVer = ver && ver !== 'latest' && ver !== 'lts' ? ver : '1.0.0';
@@ -190,8 +178,7 @@ export function applyMockToolInstall(rec: MockContainerRecord, params: ToolsInst
     ) {
       continue;
     }
-    const cat = [...MOCK_TOOL_CATALOG, ...MOCK_MISE_REGISTRY_EXTRAS].find((c) => c.id === name);
-    const group: ToolGroupKind = cat?.group ?? (mgr === 'uv' ? 'python-uv' : 'cli-dev');
+    const group: ToolGroupKind = mgr === 'uv' ? 'python-uv' : 'cli-dev';
     if (params.pin) {
       for (const existing of rec.tools.items) {
         if (existing.manager === mgr && existing.name === name) existing.active = false;

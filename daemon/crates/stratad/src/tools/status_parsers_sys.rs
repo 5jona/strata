@@ -1,13 +1,13 @@
 //! System package (`dpkg`/`apk`/`pacman`/`rpm`) and manual CLI output parsers + unit tests.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use strata_protocol::rpc::{InstalledToolItem, ToolGroupKind, ToolInstallSource, ToolManagerKind};
 
-use crate::tools::catalog_data::{CURATED_DISCOVERED_BINS, KNOWN_APT_PACKAGES};
+use crate::tools::classify::is_core_system_package;
 use crate::tools::discovery::classify_source;
 
-pub(super) fn parse_dpkg_query(raw: &str, manual_only: bool) -> Vec<InstalledToolItem> {
+pub(super) fn parse_dpkg_query(raw: &str) -> Vec<InstalledToolItem> {
     let mut out = Vec::new();
     for line in raw.lines() {
         let parts: Vec<&str> = line.split('\t').collect();
@@ -16,13 +16,10 @@ pub(super) fn parse_dpkg_query(raw: &str, manual_only: bool) -> Vec<InstalledToo
         }
         let name = parts[0].trim();
         let version = parts[2].trim();
-        let known = KNOWN_APT_PACKAGES.iter().find(|(pkg, _)| *pkg == name);
-        let group = match known {
-            Some((_, g)) => *g,
-            None if manual_only && CURATED_DISCOVERED_BINS.contains(&name) => {
-                ToolGroupKind::Discovered
-            }
-            None => continue,
+        let group = if is_core_system_package(name) {
+            ToolGroupKind::CoreBridge
+        } else {
+            ToolGroupKind::Discovered
         };
         out.push(InstalledToolItem {
             id: format!("apt:{name}"),
@@ -63,16 +60,14 @@ pub(super) fn parse_generic_sys_pkg_lines(
         } else {
             continue;
         };
-        let group = KNOWN_APT_PACKAGES
-            .iter()
-            .find(|(pkg, _)| *pkg == name)
-            .map(|(_, g)| *g)
-            .or_else(|| {
-                CURATED_DISCOVERED_BINS
-                    .contains(&name)
-                    .then_some(ToolGroupKind::Discovered)
-            });
-        let Some(group) = group else { continue };
+        if name.is_empty() || version.is_empty() {
+            continue;
+        }
+        let group = if is_core_system_package(name) {
+            ToolGroupKind::CoreBridge
+        } else {
+            ToolGroupKind::Discovered
+        };
         out.push(InstalledToolItem {
             id: format!("{backend_tag}:{name}"),
             name: name.to_owned(),
@@ -94,28 +89,66 @@ pub(super) fn parse_generic_sys_pkg_lines(
     out
 }
 
+/// Extracts a clean version token from a `--version` line (e.g. `"2026.12.3 linux-arm64"` -> `"2026.12.3"`).
+pub(super) fn normalize_probed_version(raw: Option<&str>) -> String {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "installed".to_owned();
+    };
+    for tok in trimmed.split_whitespace() {
+        let stripped = tok.strip_prefix(['v', 'V']).unwrap_or(tok);
+        if stripped.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            return stripped.to_owned();
+        }
+    }
+    trimmed
+        .split_whitespace()
+        .next()
+        .unwrap_or("installed")
+        .to_owned()
+}
+
+fn is_managed_tool_target(resolved_path: &str) -> bool {
+    resolved_path.contains("/mise/shims/")
+        || resolved_path.contains("/mise/installs/")
+        || resolved_path.contains("/uv/tools/")
+        || resolved_path.contains("/uv/python/")
+        || resolved_path.contains("/opt/strata/mise/")
+}
+
 pub(super) fn parse_manual_bins(
     raw: &str,
     already_seen: &BTreeSet<String>,
+    probed_bins: &BTreeMap<String, (String, Option<String>)>,
 ) -> Vec<InstalledToolItem> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     for line in raw.lines() {
-        let Some((name, path)) = line.trim().split_once('|') else {
+        let mut parts = line.trim().splitn(3, '|');
+        let (Some(name), Some(path)) = (parts.next(), parts.next()) else {
             continue;
         };
-        if !CURATED_DISCOVERED_BINS.contains(&name)
+        let resolved_target = parts.next().unwrap_or(path);
+        if name.is_empty()
+            || name.starts_with('.')
             || already_seen.contains(name)
+            || is_managed_tool_target(resolved_target)
             || !seen.insert(name.to_owned())
         {
             continue;
         }
+        let version = probed_bins
+            .get(name)
+            .and_then(|(_, ver)| ver.as_deref())
+            .map_or_else(
+                || "installed".to_owned(),
+                |ver| normalize_probed_version(Some(ver)),
+            );
         out.push(InstalledToolItem {
             id: format!("manual:{name}"),
             name: name.to_owned(),
             manager: ToolManagerKind::Manual,
             group: ToolGroupKind::Discovered,
-            version: "installed".to_owned(),
+            version,
             requested_version: None,
             latest_version: None,
             outdated: false,
@@ -175,24 +208,54 @@ mod tests {
         );
 
         let uv_py = parse_uv_python_list_json(
-            r#"[{"version":"3.12.9","path":"/root/.local/share/uv/python/cpython-3.12.9/bin/python3","implementation":"cpython"},{"version":"3.13.0","path":null,"implementation":"cpython"}]"#,
+            r#"[{"version":"3.12.9","path":"/root/.local/share/uv/python/cpython-3.12.9/bin/python3","symlink":null,"implementation":"cpython"},{"version":"3.12.3","path":"/usr/bin/python3.12","symlink":null,"implementation":"cpython"},{"version":"3.12.3","path":"/usr/bin/python3","symlink":"python3.12","implementation":"cpython"},{"version":"3.13.0","path":null,"implementation":"cpython"}]"#,
         );
         assert_eq!(uv_py.len(), 1);
         assert_eq!(uv_py[0].version, "3.12.9");
 
-        let dpkg = parse_dpkg_query(
-            "git\tinstall ok installed\t1:2.47.2-0.1\nmissing\tdeinstall\t1.0\n",
-            false,
-        );
+        let dpkg =
+            parse_dpkg_query("git\tinstall ok installed\t1:2.47.2-0.1\nmissing\tdeinstall\t1.0\n");
         assert_eq!(dpkg.len(), 1);
         assert_eq!(dpkg[0].name, "git");
 
+        let probed = BTreeMap::from([(
+            "demo-runtime".to_owned(),
+            (
+                "/home/user/.local/bin/demo-runtime".to_owned(),
+                Some("2025.1.2 linux-arm64 (2025-01-02)".to_owned()),
+            ),
+        )]);
         let manual = parse_manual_bins(
-            "nvim|/usr/local/bin/nvim\ngit|/usr/local/bin/git\n",
+            "custom-cli|/home/user/.local/bin/custom-cli|/home/user/.local/bin/custom-cli\n\
+             demo-runtime|/home/user/.local/bin/demo-runtime|/home/user/.local/bin/demo-runtime\n\
+             shimmed-tool|/home/user/.local/bin/shimmed-tool|/home/user/.local/share/mise/shims/shimmed-tool\n\
+             uv-shimmed|/home/user/.local/bin/uv-shimmed|/home/user/.local/share/uv/tools/uv-shimmed/bin/uv-shimmed\n\
+             .hidden|/home/user/.local/bin/.hidden|/home/user/.local/bin/.hidden\n\
+             git|/usr/local/bin/git|/usr/local/bin/git\n",
             &BTreeSet::from(["git".to_owned()]),
+            &probed,
         );
-        assert_eq!(manual.len(), 1);
-        assert_eq!(manual[0].name, "nvim");
+        assert_eq!(manual.len(), 2);
+        assert_eq!(manual[0].name, "custom-cli");
+        assert_eq!(manual[0].version, "installed");
         assert_eq!(manual[0].manager, ToolManagerKind::Manual);
+        assert_eq!(manual[1].name, "demo-runtime");
+        assert_eq!(manual[1].version, "2025.1.2");
+
+        assert_eq!(
+            normalize_probed_version(Some("2025.1.2 linux-arm64 (2025-01-02)")),
+            "2025.1.2"
+        );
+        assert_eq!(
+            normalize_probed_version(Some("uv 0.5.0 (abc 2025-01-02)")),
+            "0.5.0"
+        );
+        assert_eq!(normalize_probed_version(Some("tool v2025.1.2")), "2025.1.2");
+        assert_eq!(
+            normalize_probed_version(Some("custom-build")),
+            "custom-build"
+        );
+        assert_eq!(normalize_probed_version(Some("   ")), "installed");
+        assert_eq!(normalize_probed_version(None), "installed");
     }
 }

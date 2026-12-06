@@ -161,7 +161,7 @@ export function TerminalContextMenu({
       ref={menuRef}
       role="menu"
       style={{ left, top, width: menuWidth }}
-      className="strata-term-menu fixed z-50 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] p-1 shadow-xl backdrop-blur-md"
+      className="strata-term-menu fixed z-50 rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--surface-card)] p-1 shadow-xl backdrop-blur-md"
       onContextMenu={(ev) => ev.preventDefault()}
     >
       {items.map((item) => {
@@ -178,7 +178,7 @@ export function TerminalContextMenu({
                 item.onClick();
               }}
               className={cn(
-                'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+                'flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] px-2.5 py-1.5 text-left text-xs transition-colors',
                 item.disabled
                   ? 'cursor-not-allowed text-[var(--text-tertiary)] opacity-50'
                   : 'text-[var(--text-primary)] hover:bg-[var(--accent)]/15 hover:text-[var(--accent)]',

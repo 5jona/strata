@@ -95,8 +95,8 @@ export function TerminalPane({
 }: TerminalPaneProps) {
   const { resolvedScheme } = useTheme();
   const resolvedTheme = useMemo(
-    () => resolveTerminalTheme(prefs.themeId, resolvedScheme),
-    [prefs.themeId, resolvedScheme],
+    () => resolveTerminalTheme(prefs.themeId, resolvedScheme, prefs.translucentGlass),
+    [prefs.themeId, prefs.translucentGlass, resolvedScheme],
   );
 
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -227,7 +227,7 @@ export function TerminalPane({
       role="application"
       aria-label={`终端 ${containerId}`}
       className={cn('relative flex h-full w-full flex-col overflow-hidden', !visible && 'hidden')}
-      style={{ backgroundColor: resolvedTheme.background }}
+      style={{ backgroundColor: prefs.translucentGlass ? 'transparent' : resolvedTheme.background }}
       onContextMenu={handleContextMenu}
     >
       {showBanner && (

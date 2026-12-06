@@ -1,4 +1,4 @@
-import type { ContainerJobProgressPayload } from '../types/protocol.ts';
+import type { ContainerJobProgressPayload, InitMode } from '../types/protocol.ts';
 
 export interface ImportUploadOptions {
   containerId: string;
@@ -13,9 +13,11 @@ export interface ImportUploadOptions {
   setDefault: boolean;
   hostBridge: boolean;
   extraCharDevs?: string[];
-  l5DiagnosticMounts: boolean;
+  kernelDiagnosticMounts: boolean;
   syncAndroidDns: boolean;
   noatime: boolean;
+  initMode?: InitMode;
+  defaultUser?: string;
   onProgress?: (loaded: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -35,12 +37,14 @@ export function uploadContainerImage(
       autoStart: String(options.autoStart),
       setDefault: String(options.setDefault),
       hostBridge: String(options.hostBridge),
-      l5DiagnosticMounts: String(options.l5DiagnosticMounts),
+      kernelDiagnosticMounts: String(options.kernelDiagnosticMounts),
       syncAndroidDns: String(options.syncAndroidDns),
       noatime: String(options.noatime),
     });
     if (options.hostname?.trim()) qs.set('hostname', options.hostname.trim());
     if (options.enableSsh && options.sshPort) qs.set('sshPort', String(options.sshPort));
+    if (options.initMode) qs.set('initMode', options.initMode);
+    if (options.defaultUser?.trim()) qs.set('defaultUser', options.defaultUser.trim());
     if (options.expectedSha256?.trim()) qs.set('expectedSha256', options.expectedSha256.trim());
     if (options.extraCharDevs !== undefined) {
       qs.set(

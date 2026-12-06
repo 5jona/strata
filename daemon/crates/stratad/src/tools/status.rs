@@ -6,7 +6,6 @@ use std::time::Duration;
 use serde_json::Value;
 use strata_protocol::constants::{
     CONTAINER_LAYOUT_PATH, CONTAINER_LAYOUT_SCHEMA_VERSION, CONTAINER_PROFILE_ENV_PATH,
-    CONTAINER_WORKSPACE_DIR,
 };
 use strata_protocol::rpc::{
     ToolInstallSource, ToolManagerKind, ToolsStatusParams, ToolsStatusResult,
@@ -16,7 +15,7 @@ use strata_sys::rootfs_io::RootDir;
 
 use crate::error::{DaemonError, DaemonResult};
 use crate::tools::ToolsManager;
-use crate::tools::config::read_config_from_root;
+use crate::tools::config::read_config_from_root_for_home;
 use crate::tools::discovery::{
     HostManagerPaths, apply_probe_health, discover_host_managers, discover_runtime_managers,
     health_from_path,
@@ -25,6 +24,7 @@ use crate::tools::exec::{
     load_container_tool_env_from_mount, read_root_utf8, run_container_command_bounded,
 };
 use crate::tools::status_parsers::parse_mise_ls_json;
+use crate::tools::user_home::{default_mise_config_path, home_rel_subpath, resolve_tool_home};
 
 struct HostFsSnapshot {
     layout_schema_version: Option<u32>,
@@ -59,11 +59,14 @@ pub(super) async fn query_status(
         .resolve_container(params.container.as_deref())
         .await?;
     let mount_dir = PathBuf::from(&entry.mount_dir);
+    let home_dir = resolve_tool_home(&entry);
     let cid = container.clone();
+    let home_for_fs = home_dir.clone();
 
-    let fs_snap = tokio::task::spawn_blocking(move || inspect_host_fs(&cid, &mount_dir))
-        .await
-        .map_err(|e| DaemonError::join("tools.status fs join", e))?;
+    let fs_snap =
+        tokio::task::spawn_blocking(move || inspect_host_fs(&cid, &mount_dir, &home_for_fs))
+            .await
+            .map_err(|e| DaemonError::join("tools.status fs join", e))?;
 
     let mut mise = health_from_path(fs_snap.paths.mise);
     let mut uv = health_from_path(fs_snap.paths.uv);
@@ -122,10 +125,8 @@ pub(super) async fn query_status(
 
     let legacy_strata_mise_detected =
         fs_snap.paths.legacy_mise_installs && mise_data_dir.as_deref() != Some("/opt/strata/mise");
-    let mise_config_path = mise_config_paths
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "/root/.config/mise/config.toml".to_owned());
+    let default_cfg = default_mise_config_path(&home_dir);
+    let mise_config_path = mise_config_paths.first().cloned().unwrap_or(default_cfg);
     let system_pkg_manager_name = system_pkg_manager.map(|m| match m {
         ToolManagerKind::Apt => "apt".to_owned(),
         ToolManagerKind::Apk => "apk".to_owned(),
@@ -136,7 +137,7 @@ pub(super) async fn query_status(
 
     Ok(ToolsStatusResult {
         container,
-        workspace_dir: CONTAINER_WORKSPACE_DIR.to_owned(),
+        home_dir,
         mise_config_path,
         layout_schema_version: fs_snap.layout_schema_version,
         layout_compliant: fs_snap.layout_compliant,
@@ -158,7 +159,7 @@ pub(super) async fn query_status(
     })
 }
 
-fn inspect_host_fs(container: &str, mount_dir: &Path) -> HostFsSnapshot {
+fn inspect_host_fs(container: &str, mount_dir: &Path, user_home: &str) -> HostFsSnapshot {
     if !mount::is_ext4_mounted(mount_dir).unwrap_or(false) {
         return HostFsSnapshot::empty();
     }
@@ -171,7 +172,7 @@ fn inspect_host_fs(container: &str, mount_dir: &Path) -> HostFsSnapshot {
             .and_then(|v| v.get("schemaVersion")?.as_u64())
             .and_then(|n| u32::try_from(n).ok());
 
-    let dirs_ok = ["workspace", "etc/strata", "etc/profile.d"]
+    let dirs_ok = ["etc/strata", "etc/profile.d"]
         .iter()
         .all(|rel| root.is_dir(Path::new(rel)));
     let files_ok = root
@@ -179,14 +180,16 @@ fn inspect_host_fs(container: &str, mount_dir: &Path) -> HostFsSnapshot {
             CONTAINER_PROFILE_ENV_PATH.trim_start_matches('/'),
         ))
         .is_ok();
-    let cfg_res = read_config_from_root(container, &root, None, Vec::new()).ok();
-    let paths = discover_host_managers(&root);
+    let cfg_res =
+        read_config_from_root_for_home(container, &root, user_home, None, Vec::new()).ok();
+    let paths = discover_host_managers(&root, user_home);
 
-    let cache_bytes = root.dir_size_bytes(Path::new("root/.cache/mise"))
-        + root.dir_size_bytes(Path::new("root/.cache/uv"))
+    let cache_bytes = root.dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".cache/mise")))
+        + root.dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".cache/uv")))
         + root.dir_size_bytes(Path::new("var/cache/strata"));
-    let installs_bytes = root.dir_size_bytes(Path::new("root/.local/share/mise"))
-        + root.dir_size_bytes(Path::new("root/.local/share/uv"))
+    let installs_bytes = root
+        .dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".local/share/mise")))
+        + root.dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".local/share/uv")))
         + root.dir_size_bytes(Path::new("opt/strata"));
 
     HostFsSnapshot {

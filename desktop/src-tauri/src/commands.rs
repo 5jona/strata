@@ -10,9 +10,16 @@ use strata_desktop_core::launcher::{
     default_terminal_candidates,
 };
 use strata_desktop_core::probe::{EndpointProbeResult, probe_stratad_endpoint};
-use tauri::State;
+use strata_desktop_core::ssh_keys::{
+    LocalSshPublicKey, SshConfigUpsertResult, generate_local_ed25519_key as core_generate_key,
+    list_local_ssh_pubkeys as core_list_pubkeys, upsert_local_ssh_config as core_upsert_ssh_config,
+};
+use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
+use crate::window_effects::{
+    WindowMaterial, WindowMaterialCapabilities, apply_window_material, platform_capabilities,
+};
 
 /// Lists attached USB and wireless Android devices via `adb devices -l`.
 #[tauri::command]
@@ -182,4 +189,50 @@ pub(crate) fn open_vscode_remote(target: SshTarget) -> Result<String, String> {
     };
     status.map_err(|e| format!("failed to launch VS Code URI: {e}"))?;
     Ok(uri)
+}
+
+/// Lists valid SSH public keys discovered in local `~/.ssh/*.pub` and any installed WSL distros.
+#[tauri::command]
+pub(crate) async fn list_local_ssh_pubkeys() -> Result<Vec<LocalSshPublicKey>, String> {
+    tauri::async_runtime::spawn_blocking(core_list_pubkeys)
+        .await
+        .map_err(|e| format!("SSH key discovery task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+/// Generates a non-clobbering Ed25519 keypair in `~/.ssh` and returns the public key entry.
+#[tauri::command]
+pub(crate) fn generate_local_ed25519_key(
+    comment: Option<String>,
+) -> Result<LocalSshPublicKey, String> {
+    core_generate_key(comment.as_deref()).map_err(|e| e.to_string())
+}
+
+/// Upserts a managed Host entry in the local PC's `~/.ssh/config`.
+#[tauri::command]
+pub(crate) fn upsert_local_ssh_config(
+    target: SshTarget,
+    alias: Option<String>,
+) -> Result<SshConfigUpsertResult, String> {
+    core_upsert_ssh_config(&target, alias.as_deref()).map_err(|e| e.to_string())
+}
+
+/// Reports native translucent window material support for the current desktop OS.
+#[tauri::command]
+pub(crate) fn get_window_material_capabilities() -> WindowMaterialCapabilities {
+    platform_capabilities()
+}
+
+/// Switches the main window's native backdrop material (`acrylic`, `mica`, or `solid`)
+/// and optionally syncs its light/dark polarity.
+#[tauri::command]
+pub(crate) fn set_window_material(
+    app: AppHandle,
+    material: WindowMaterial,
+    resolved_scheme: Option<String>,
+) -> Result<WindowMaterial, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window not found".to_owned())?;
+    apply_window_material(&window, material, resolved_scheme.as_deref())
 }

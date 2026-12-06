@@ -4,9 +4,7 @@ mod action_cmds;
 mod action_cmds_mut;
 mod actions;
 mod cache;
-mod catalog;
-mod catalog_bundles;
-mod catalog_data;
+mod classify;
 mod config;
 mod config_patch;
 mod config_presets;
@@ -15,10 +13,10 @@ mod doctor;
 mod exec;
 mod list;
 mod list_sys;
-mod shell_presets;
 mod status;
 mod status_parsers;
 mod status_parsers_sys;
+mod user_home;
 mod versions;
 mod versions_parse;
 
@@ -28,11 +26,10 @@ use std::sync::Arc;
 
 use strata_protocol::EventEnvelope;
 use strata_protocol::rpc::{
-    TaskRunResult, ToolsBootstrapParams, ToolsCacheCleanParams, ToolsCacheCleanResult,
-    ToolsCatalogParams, ToolsCatalogResult, ToolsConfigGetParams, ToolsConfigResult,
-    ToolsConfigSetParams, ToolsDoctorParams, ToolsDoctorResult, ToolsInstallParams,
-    ToolsListParams, ToolsListResult, ToolsStateChangedPayload, ToolsStatusParams,
-    ToolsStatusResult, ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams,
+    TaskRunResult, ToolsCacheCleanParams, ToolsCacheCleanResult, ToolsConfigGetParams,
+    ToolsConfigResult, ToolsConfigSetParams, ToolsDoctorParams, ToolsDoctorResult,
+    ToolsInstallParams, ToolsListParams, ToolsListResult, ToolsStateChangedPayload,
+    ToolsStatusParams, ToolsStatusResult, ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams,
     ToolsVersionsParams, ToolsVersionsResult, events,
 };
 use tokio::sync::{Mutex, OwnedMutexGuard};
@@ -80,13 +77,6 @@ impl ToolsManager {
         list::query_list(self, params).await
     }
 
-    pub(crate) async fn catalog(
-        &self,
-        params: ToolsCatalogParams,
-    ) -> DaemonResult<ToolsCatalogResult> {
-        catalog::query_catalog(self, params).await
-    }
-
     pub(crate) async fn versions(
         &self,
         params: ToolsVersionsParams,
@@ -117,13 +107,6 @@ impl ToolsManager {
         let res = config::set_config(self, &container, &entry, params).await?;
         self.emit_state_changed(container, "config_updated", None);
         Ok(res)
-    }
-
-    pub(crate) async fn bootstrap(
-        &self,
-        params: ToolsBootstrapParams,
-    ) -> DaemonResult<TaskRunResult> {
-        actions::bootstrap(self, params).await
     }
 
     pub(crate) async fn install(&self, params: ToolsInstallParams) -> DaemonResult<TaskRunResult> {

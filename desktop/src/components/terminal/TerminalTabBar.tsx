@@ -31,7 +31,7 @@ export function TerminalTabBar({
   onNewTab,
 }: TerminalTabBarProps) {
   return (
-    <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-1.5">
+    <div className="strata-terminal-bar flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto strata-scroll">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
@@ -45,7 +45,7 @@ export function TerminalTabBar({
             <div
               key={tab.id}
               className={cn(
-                'flex max-w-52 shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors',
+                'flex max-w-52 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 py-1 text-xs transition-colors',
                 active
                   ? 'border-[var(--accent)]/50 bg-[var(--accent)]/15 text-[var(--text-primary)]'
                   : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-card)]',
@@ -60,7 +60,7 @@ export function TerminalTabBar({
                 <Terminal className="size-3 shrink-0 text-[var(--accent)]" />
                 <span className="truncate">{displayTitle}</span>
                 {paneCount > 1 && (
-                  <span className="shrink-0 rounded bg-[var(--surface-card)] px-1 text-[10px] text-[var(--text-secondary)]">
+                  <span className="shrink-0 rounded-[var(--radius-control)] bg-[var(--surface-card)] px-1 text-[10px] text-[var(--text-secondary)]">
                     {paneCount}
                   </span>
                 )}
@@ -97,7 +97,7 @@ export function TerminalTabBar({
           aria-label="新建终端 Shell"
           value={selectedShell}
           onChange={(ev) => onSelectShell(ev.target.value as TerminalShellId)}
-          className="h-7 appearance-none rounded-md border border-[var(--border-hairline)] bg-[var(--surface-card)] pr-6 pl-2.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className="h-7 appearance-none rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-card)] pr-6 pl-2.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
         >
           {TERMINAL_SHELL_OPTIONS.map((opt) => (
             <option key={opt.id} value={opt.id}>

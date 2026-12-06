@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Input, SegmentedControl, StatusBanner, Switch } from '@gojona/ui';
+import { Badge, Button, Card, Input, StatusBanner, Switch } from '@gojona/ui';
 import { RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { StrataTransport } from '../../transport/httpWsTransport.ts';
@@ -16,7 +16,6 @@ export interface ToolVersionPickerModalProps {
   target: VersionPickerTarget | null;
   container: string;
   transport: StrataTransport | null;
-  configPaths: string[];
   busy: boolean;
   onClose: () => void;
   onInstallVersion: (manager: ToolManagerKind, spec: string, pin: boolean) => void;
@@ -25,16 +24,14 @@ export interface ToolVersionPickerModalProps {
     name: string,
     version: string,
     scope: ToolUseScope,
-    configPath?: string,
   ) => void;
 }
 
-/** Modal querying `tools.versions` and letting users freely choose or type a version. */
+/** Simplified version picker modal without config-path or scope jargon. */
 export function ToolVersionPickerModal({
   target,
   container,
   transport,
-  configPaths,
   busy,
   onClose,
   onInstallVersion,
@@ -45,9 +42,6 @@ export function ToolVersionPickerModal({
   const [error, setError] = useState<string | null>(null);
   const [includePrerelease, setIncludePrerelease] = useState(false);
   const [selectedVersion, setSelectedVersion] = useState('');
-  const [pinGlobal, setPinGlobal] = useState(true);
-  const [scope, setScope] = useState<ToolUseScope>('global');
-  const [configPath, setConfigPath] = useState('');
 
   const supportsRemoteVersions = target?.manager === 'mise' || target?.manager === 'uv';
 
@@ -82,11 +76,6 @@ export function ToolVersionPickerModal({
 
   useEffect(() => {
     if (!target) return;
-    setConfigPath((prev) => (prev && configPaths.includes(prev) ? prev : (configPaths[0] ?? '')));
-  }, [configPaths, target]);
-
-  useEffect(() => {
-    if (!target) return;
     void fetchVersions();
   }, [fetchVersions, target]);
 
@@ -96,13 +85,7 @@ export function ToolVersionPickerModal({
   const handleConfirm = () => {
     if (!trimmedVer) return;
     if (target.mode === 'use') {
-      onUseVersion(
-        target.manager,
-        target.name,
-        trimmedVer,
-        scope,
-        scope === 'global' && configPath ? configPath : undefined,
-      );
+      onUseVersion(target.manager, target.name, trimmedVer, 'global');
     } else {
       const spec =
         target.manager === 'mise'
@@ -110,7 +93,7 @@ export function ToolVersionPickerModal({
           : target.manager === 'uv' && trimmedVer !== 'latest'
             ? `${target.name}==${trimmedVer}`
             : target.name;
-      onInstallVersion(target.manager, spec, pinGlobal);
+      onInstallVersion(target.manager, spec, true);
     }
     onClose();
   };
@@ -121,15 +104,14 @@ export function ToolVersionPickerModal({
       role="dialog"
       aria-modal="true"
     >
-      <Card className="flex max-h-[86vh] w-full max-w-lg flex-col gap-3 overflow-hidden p-5">
+      <Card className="flex max-h-[84vh] w-full max-w-md flex-col gap-3 overflow-hidden p-5">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold text-[var(--text-primary)]">
-              {target.mode === 'use' ? '切换生效版本' : '选择版本安装'} · {target.name}
+              选择版本 · {target.name}
             </h3>
             <p className="text-xs text-[var(--text-secondary)]">
-              管理器：{target.manager} · 支持点击候选版本或手动输入任意版本号 / 标签（如
-              lts、latest）
+              点选列表中的版本，或手动输入版本号（如 lts、latest）
             </p>
           </div>
           <Button size="icon-sm" variant="ghost" aria-label="关闭" onClick={onClose}>
@@ -139,12 +121,12 @@ export function ToolVersionPickerModal({
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">目标版本</span>
+            <span className="text-xs font-medium text-[var(--text-secondary)]">版本号</span>
             {supportsRemoteVersions && (
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                   <Switch checked={includePrerelease} onCheckedChange={setIncludePrerelease} />
-                  <span>显示预览版</span>
+                  <span>预览版</span>
                 </div>
                 <Button
                   size="icon-sm"
@@ -171,20 +153,20 @@ export function ToolVersionPickerModal({
         {error && (
           <StatusBanner
             tone="warning"
-            title="远程版本拉取失败，可手动输入版本号"
+            title="版本列表获取失败，可直接在上方输入版本号"
             description={error}
           />
         )}
 
         {supportsRemoteVersions && (
-          <div className="flex max-h-52 flex-col gap-1 overflow-y-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-2 strata-scroll">
+          <div className="flex max-h-52 flex-col gap-1 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-2 strata-scroll">
             {loading && versions.length === 0 ? (
               <span className="py-6 text-center text-xs text-[var(--text-secondary)]">
-                正在查询可用版本…
+                正在加载可用版本…
               </span>
             ) : versions.length === 0 ? (
               <span className="py-4 text-center text-xs text-[var(--text-secondary)]">
-                暂无候选列表，请在上方直接输入版本
+                暂无候选版本，请在上方直接输入
               </span>
             ) : (
               versions.slice(0, 60).map((opt) => {
@@ -194,7 +176,7 @@ export function ToolVersionPickerModal({
                     key={opt.version}
                     type="button"
                     onClick={() => setSelectedVersion(opt.version)}
-                    className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                    className={`flex items-center justify-between rounded-[var(--radius-control)] px-2.5 py-1.5 text-left text-xs transition-colors ${
                       picked
                         ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
                         : 'text-[var(--text-primary)] hover:bg-[var(--surface-card)]'
@@ -204,59 +186,13 @@ export function ToolVersionPickerModal({
                     <div className="flex items-center gap-1.5">
                       {opt.prerelease && <Badge variant="warning">预览版</Badge>}
                       {opt.installed && <Badge variant="neutral">已安装</Badge>}
-                      {opt.active && <Badge variant="success">当前激活</Badge>}
-                      {opt.createdAt && (
-                        <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                          {opt.createdAt.slice(0, 10)}
-                        </span>
-                      )}
+                      {opt.active && <Badge variant="success">使用中</Badge>}
                     </div>
                   </button>
                 );
               })
             )}
           </div>
-        )}
-
-        {target.mode === 'use' ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-[var(--text-secondary)]">生效作用域</span>
-              <SegmentedControl
-                size="sm"
-                value={scope}
-                onValueChange={setScope}
-                options={[
-                  { value: 'global', label: '全局默认 (global)' },
-                  { value: 'workspace', label: '工作区 (/workspace)' },
-                ]}
-              />
-            </div>
-            {scope === 'global' && configPaths.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-[var(--text-secondary)]">写入配置：</span>
-                {configPaths.map((p) => (
-                  <Button
-                    key={p}
-                    size="sm"
-                    variant={configPath === p ? 'pill' : 'ghost'}
-                    onClick={() => setConfigPath(p)}
-                  >
-                    {p}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          target.manager === 'mise' && (
-            <div className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-2">
-              <span className="text-xs text-[var(--text-primary)]">
-                安装后保存到全局工具清单并激活
-              </span>
-              <Switch checked={pinGlobal} onCheckedChange={setPinGlobal} />
-            </div>
-          )
         )}
 
         <div className="flex justify-end gap-2 pt-1">
@@ -269,7 +205,7 @@ export function ToolVersionPickerModal({
             disabled={busy || !trimmedVer}
             onClick={handleConfirm}
           >
-            {target.mode === 'use' ? '切换并生效' : '确认安装'}
+            {target.mode === 'use' ? '切换版本' : '安装此版本'}
           </Button>
         </div>
       </Card>
