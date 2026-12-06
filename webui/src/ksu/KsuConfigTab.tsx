@@ -1,15 +1,17 @@
-import { Button, Card, Input, SettingRow, Switch } from '@gojona/ui';
+import { Button } from '@gojona/ui';
 import { RotateCcw, Save } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { bindMountsEqual, stringArrayEqual } from '../shared/passthrough.ts';
-import { parseSshPort } from '../shared/strataFormat.ts';
+import { isValidDefaultUser, parseSshPort } from '../shared/strataFormat.ts';
 import {
   type BindMount,
   type ContainerConfig,
   type ContainerConfigPatchParams,
+  type InitMode,
   STRATA_PROTOCOL,
 } from '../types.ts';
 import { DebugPassthroughCard } from './DebugPassthroughCard.tsx';
+import { KsuContainerRuntimeSection } from './KsuContainerRuntimeSection.tsx';
 import { SshKeysCard } from './SshKeysCard.tsx';
 
 /** Props accepted by `KsuConfigTab`. */
@@ -31,15 +33,17 @@ export function KsuConfigTab({
   onAddSshKey,
   onRemoveSshKey,
 }: KsuConfigTabProps) {
-  const hostnameId = useId();
-  const sshPortId = useId();
-
   const [hostname, setHostname] = useState(config?.hostname ?? '');
   const [sshEnabled, setSshEnabled] = useState(config?.ssh.enabled ?? false);
   const [sshPort, setSshPort] = useState(
     String(config?.ssh.port ?? STRATA_PROTOCOL.DEFAULT_SSH_PORT),
   );
   const [sshPortError, setSshPortError] = useState<string | null>(null);
+  const [defaultUser, setDefaultUser] = useState<string>(
+    config?.defaultUser ?? STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+  );
+  const [defaultUserError, setDefaultUserError] = useState<string | null>(null);
+  const [initMode, setInitMode] = useState<InitMode>(config?.initMode ?? 'systemd');
   const [autoStart, setAutoStart] = useState(config?.autoStart ?? true);
   const [hostBridge, setHostBridge] = useState(config?.hostBridge ?? true);
   const [noatime, setNoatime] = useState(config?.noatime ?? true);
@@ -53,6 +57,9 @@ export function KsuConfigTab({
     setSshEnabled(config.ssh.enabled);
     setSshPort(String(config.ssh.port));
     setSshPortError(null);
+    setDefaultUser(config.defaultUser);
+    setDefaultUserError(null);
+    setInitMode(config.initMode);
     setAutoStart(config.autoStart);
     setHostBridge(config.hostBridge);
     setNoatime(config.noatime);
@@ -67,6 +74,8 @@ export function KsuConfigTab({
       hostname.trim() !== config.hostname ||
       sshEnabled !== config.ssh.enabled ||
       (sshEnabled && sshPort.trim() !== String(config.ssh.port)) ||
+      defaultUser.trim() !== config.defaultUser ||
+      initMode !== config.initMode ||
       autoStart !== config.autoStart ||
       hostBridge !== config.hostBridge ||
       noatime !== config.noatime ||
@@ -77,11 +86,13 @@ export function KsuConfigTab({
   }, [
     autoStart,
     config,
+    defaultUser,
     extraCharDevs,
     extraMounts,
     hostBridge,
     hostRuntime,
     hostname,
+    initMode,
     noatime,
     sshEnabled,
     sshPort,
@@ -93,6 +104,9 @@ export function KsuConfigTab({
     setSshEnabled(config.ssh.enabled);
     setSshPort(String(config.ssh.port));
     setSshPortError(null);
+    setDefaultUser(config.defaultUser);
+    setDefaultUserError(null);
+    setInitMode(config.initMode);
     setAutoStart(config.autoStart);
     setHostBridge(config.hostBridge);
     setNoatime(config.noatime);
@@ -111,11 +125,19 @@ export function KsuConfigTab({
       }
       parsedPort = port;
     }
+    const cleanUser = defaultUser.trim();
+    if (!isValidDefaultUser(cleanUser)) {
+      setDefaultUserError('默认用户须符合 POSIX 用户名格式（小写字母或 _ 开头，1–32 位）');
+      return;
+    }
     setSshPortError(null);
+    setDefaultUserError(null);
     await onSaveConfig({
       hostname: hostname.trim() || undefined,
       sshEnabled,
       ...(parsedPort !== undefined ? { sshPort: parsedPort } : {}),
+      defaultUser: cleanUser,
+      initMode,
       autoStart,
       hostBridge,
       noatime,
@@ -155,116 +177,43 @@ export function KsuConfigTab({
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
         <div className="flex flex-col gap-3 md:col-span-6">
-          <Card className="flex flex-col gap-2.5 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs font-medium text-[var(--text-primary)]">
-                容器基础参数
-              </span>
-              <Button
-                className="shrink-0"
-                size="sm"
-                variant={isDirty ? 'primary' : 'secondary'}
-                disabled={busy || !config || !isDirty}
-                onClick={() => void handleSave()}
-              >
-                <Save className="size-3.5" />
-                {isDirty ? '保存修改' : '已同步'}
-              </Button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1">
-                <label htmlFor={hostnameId} className="text-[11px] text-[var(--text-secondary)]">
-                  主机名
-                </label>
-                <Input
-                  id={hostnameId}
-                  mono
-                  value={hostname}
-                  aria-label="容器主机名"
-                  onChange={(e) => setHostname(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label htmlFor={sshPortId} className="text-[11px] text-[var(--text-secondary)]">
-                  SSH 端口
-                </label>
-                <Input
-                  id={sshPortId}
-                  mono
-                  inputMode="numeric"
-                  disabled={!sshEnabled}
-                  value={sshPort}
-                  aria-label="SSH 端口"
-                  aria-invalid={sshPortError !== null}
-                  onChange={(e) => {
-                    setSshPort(e.target.value);
-                    if (sshPortError && parseSshPort(e.target.value) !== null) {
-                      setSshPortError(null);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-
-            {sshPortError ? (
-              <p role="alert" className="text-[11px] text-[var(--danger)]">
-                {sshPortError}
-              </p>
-            ) : null}
-
-            <div className="pochita-divider" />
-            <SettingRow
-              variant="plain"
-              title="启用 Dropbear SSH 服务"
-              description="仅公钥免密登录（纯容器未装 dropbear-bin 时请保持关闭）"
-              control={
-                <Switch
-                  checked={sshEnabled}
-                  onCheckedChange={(next) => {
-                    setSshEnabled(next);
-                    setSshPortError(null);
-                    if (next && parseSshPort(sshPort) === null) {
-                      setSshPort(String(STRATA_PROTOCOL.DEFAULT_SSH_PORT));
-                    }
-                  }}
-                  aria-label="启用 Dropbear SSH 服务"
-                />
+          <KsuContainerRuntimeSection
+            config={config}
+            hostname={hostname}
+            onHostnameChange={setHostname}
+            sshEnabled={sshEnabled}
+            onSshEnabledChange={(next) => {
+              setSshEnabled(next);
+              setSshPortError(null);
+            }}
+            sshPort={sshPort}
+            onSshPortChange={(val) => {
+              setSshPort(val);
+              if (sshPortError && parseSshPort(val) !== null) {
+                setSshPortError(null);
               }
-            />
-
-            <div className="pochita-divider" />
-            <SettingRow
-              variant="plain"
-              title="开机自启"
-              description="后台服务启动时自动挂载容器并开启 SSH"
-              control={
-                <Switch checked={autoStart} onCheckedChange={setAutoStart} aria-label="开机自启" />
+            }}
+            sshPortError={sshPortError}
+            defaultUser={defaultUser}
+            onDefaultUserChange={(val) => {
+              setDefaultUser(val);
+              if (defaultUserError && isValidDefaultUser(val.trim())) {
+                setDefaultUserError(null);
               }
-            />
-            <div className="pochita-divider" />
-            <SettingRow
-              variant="plain"
-              title="Android 宿主机桥接 (hostBridge)"
-              description="允许容器内通过 host-exec 调用 Android 宿主机调试能力"
-              control={
-                <Switch
-                  checked={hostBridge}
-                  onCheckedChange={setHostBridge}
-                  aria-label="Android 宿主机桥接"
-                />
-              }
-            />
-            <div className="pochita-divider" />
-            <SettingRow
-              variant="plain"
-              title="减少闪存写入 (noatime)"
-              description="挂载镜像时禁用访问时间更新，提升读写性能并延长闪存寿命"
-              control={
-                <Switch checked={noatime} onCheckedChange={setNoatime} aria-label="减少闪存写入" />
-              }
-            />
-          </Card>
+            }}
+            defaultUserError={defaultUserError}
+            initMode={initMode}
+            onInitModeChange={setInitMode}
+            autoStart={autoStart}
+            onAutoStartChange={setAutoStart}
+            hostBridge={hostBridge}
+            onHostBridgeChange={setHostBridge}
+            noatime={noatime}
+            onNoatimeChange={setNoatime}
+            busy={busy}
+            isDirty={isDirty}
+            onSave={() => void handleSave()}
+          />
 
           <DebugPassthroughCard
             hostRuntime={hostRuntime}

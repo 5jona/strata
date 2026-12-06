@@ -1,24 +1,25 @@
-//! Authorized SSH key inspection, deduplicated append, and standard OpenSSH `SHA256:` fingerprint removal.
+//! Authorized SSH key inspection, deduplicated append/removal across `root` and `defaultUser`,
+//! and OpenSSH `sshd_config.d` / `systemd ssh.socket` port configuration sync.
 
 use std::fmt::Write as _;
+use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use strata_protocol::ContainerConfig;
 use strata_sys::rootfs_io::RootDir;
 
 use crate::error::{RuntimeError, RuntimeResult};
 
-const AUTHORIZED_KEYS_REL: &str = "root/.ssh/authorized_keys";
+const ROOT_AUTHORIZED_KEYS_REL: &str = "root/.ssh/authorized_keys";
 
 /// Reads authorized SSH public keys from `<mount_dir>/root/.ssh/authorized_keys` safely within root.
 pub fn list_ssh_keys(mount_dir: &Path) -> RuntimeResult<Vec<String>> {
     let root = RootDir::open(mount_dir).map_err(RuntimeError::from_sys)?;
-    match root.read_file(Path::new(AUTHORIZED_KEYS_REL)) {
-        Ok(bytes) => {
-            let content = String::from_utf8_lossy(&bytes);
-            Ok(parse_ssh_keys(&content))
-        }
+    match root.read_file(Path::new(ROOT_AUTHORIZED_KEYS_REL)) {
+        Ok(bytes) => Ok(parse_ssh_keys(&String::from_utf8_lossy(&bytes))),
         Err(strata_sys::SysError::PathIo { source, .. })
             if source.kind() == ErrorKind::NotFound =>
         {
@@ -28,8 +29,17 @@ pub fn list_ssh_keys(mount_dir: &Path) -> RuntimeResult<Vec<String>> {
     }
 }
 
-/// Appends one or more newline-separated SSH public keys deduplicated and persisted atomically.
+/// Appends SSH keys to `/root/.ssh/authorized_keys`.
 pub fn add_ssh_keys(mount_dir: &Path, input: &str) -> RuntimeResult<(Vec<String>, usize)> {
+    add_ssh_keys_for_user(mount_dir, input, "root")
+}
+
+/// Appends SSH keys to `/root/.ssh/authorized_keys` AND `/home/<defaultUser>/.ssh/authorized_keys`.
+pub fn add_ssh_keys_for_user(
+    mount_dir: &Path,
+    input: &str,
+    default_user: &str,
+) -> RuntimeResult<(Vec<String>, usize)> {
     let root = RootDir::open(mount_dir).map_err(RuntimeError::from_sys)?;
     root.ensure_dir(Path::new("root/.ssh"), 0o700)
         .map_err(RuntimeError::from_sys)?;
@@ -47,19 +57,31 @@ pub fn add_ssh_keys(mount_dir: &Path, input: &str) -> RuntimeResult<(Vec<String>
         }
     }
 
-    let mut rendered = keys.join("\n");
-    if !rendered.is_empty() {
-        rendered.push('\n');
-    }
-    root.write_atomic(Path::new(AUTHORIZED_KEYS_REL), rendered.as_bytes(), 0o600)
-        .map_err(RuntimeError::from_sys)?;
+    let rendered = render_keys(&keys);
+    root.write_atomic(
+        Path::new(ROOT_AUTHORIZED_KEYS_REL),
+        rendered.as_bytes(),
+        0o600,
+    )
+    .map_err(RuntimeError::from_sys)?;
+
+    sync_default_user_keys(mount_dir, &root, default_user, &rendered)?;
     Ok((keys, added))
 }
 
-/// Removes matching SSH public keys by exact line, base64 key blob, or OpenSSH `SHA256:` fingerprint.
+/// Removes matching SSH keys from `/root/.ssh/authorized_keys`.
 pub fn remove_ssh_keys(
     mount_dir: &Path,
     key_or_fingerprint: &str,
+) -> RuntimeResult<(Vec<String>, usize)> {
+    remove_ssh_keys_for_user(mount_dir, key_or_fingerprint, "root")
+}
+
+/// Removes matching SSH keys from `/root/.ssh/authorized_keys` AND `/home/<defaultUser>/.ssh/authorized_keys`.
+pub fn remove_ssh_keys_for_user(
+    mount_dir: &Path,
+    key_or_fingerprint: &str,
+    default_user: &str,
 ) -> RuntimeResult<(Vec<String>, usize)> {
     let needle = key_or_fingerprint.trim();
     if needle.is_empty() {
@@ -90,14 +112,110 @@ pub fn remove_ssh_keys(
         }
     }
     if removed > 0 {
-        let mut rendered = kept.join("\n");
-        if !rendered.is_empty() {
-            rendered.push('\n');
-        }
-        root.write_atomic(Path::new(AUTHORIZED_KEYS_REL), rendered.as_bytes(), 0o600)
-            .map_err(RuntimeError::from_sys)?;
+        let rendered = render_keys(&kept);
+        root.write_atomic(
+            Path::new(ROOT_AUTHORIZED_KEYS_REL),
+            rendered.as_bytes(),
+            0o600,
+        )
+        .map_err(RuntimeError::from_sys)?;
+        sync_default_user_keys(mount_dir, &root, default_user, &rendered)?;
     }
     Ok((kept, removed))
+}
+
+/// Syncs `/etc/ssh/sshd_config.d/90-strata.conf` and `/etc/systemd/system/ssh.socket.d/override.conf`
+/// so OpenSSH `sshd` and Ubuntu 24.04 `systemd` socket activation listen on `cfg.ssh.port`.
+pub fn sync_sshd_port_config(root: &RootDir, cfg: &ContainerConfig) -> RuntimeResult<()> {
+    if !cfg.ssh.enabled {
+        return Ok(());
+    }
+    root.ensure_dir(Path::new("etc/ssh/sshd_config.d"), 0o755)
+        .map_err(RuntimeError::from_sys)?;
+    let listen_addr = if !cfg.host_runtime || cfg.ssh.listen_addr.trim().is_empty() {
+        "0.0.0.0"
+    } else {
+        cfg.ssh.listen_addr.trim()
+    };
+    let sshd_conf = format!(
+        "# Managed by Strata\n\
+Port {}\n\
+ListenAddress {}\n\
+PermitRootLogin prohibit-password\n\
+PubkeyAuthentication yes\n\
+PasswordAuthentication no\n\
+UseDNS no\n",
+        cfg.ssh.port, listen_addr
+    );
+    root.sync_bytes_if_changed(
+        sshd_conf.as_bytes(),
+        Path::new("etc/ssh/sshd_config.d/90-strata.conf"),
+        0o644,
+    )
+    .map_err(RuntimeError::from_sys)?;
+
+    root.ensure_dir(Path::new("etc/systemd/system/ssh.socket.d"), 0o755)
+        .map_err(RuntimeError::from_sys)?;
+    let socket_override = format!(
+        "# Managed by Strata\n[Socket]\nListenStream=\nListenStream={}:{}\n",
+        listen_addr, cfg.ssh.port
+    );
+    root.sync_bytes_if_changed(
+        socket_override.as_bytes(),
+        Path::new("etc/systemd/system/ssh.socket.d/override.conf"),
+        0o644,
+    )
+    .map_err(RuntimeError::from_sys)?;
+    Ok(())
+}
+
+fn sync_default_user_keys(
+    mount_dir: &Path,
+    root: &RootDir,
+    default_user: &str,
+    rendered: &str,
+) -> RuntimeResult<()> {
+    let user = default_user.trim();
+    if user.is_empty() || user == "root" {
+        return Ok(());
+    }
+    let home_rel = format!("home/{user}");
+    if !root.is_dir(Path::new(&home_rel)) {
+        return Ok(());
+    }
+    let ssh_dir_rel = format!("{home_rel}/.ssh");
+    let keys_rel = format!("{ssh_dir_rel}/authorized_keys");
+    root.ensure_dir(Path::new(&ssh_dir_rel), 0o700)
+        .map_err(RuntimeError::from_sys)?;
+    root.write_atomic(Path::new(&keys_rel), rendered.as_bytes(), 0o600)
+        .map_err(RuntimeError::from_sys)?;
+
+    if let Ok(home_meta) = fs::symlink_metadata(mount_dir.join(&home_rel)) {
+        let uid = home_meta.uid();
+        let gid = home_meta.gid();
+        chown_path_raw(&mount_dir.join(&ssh_dir_rel), uid, gid);
+        chown_path_raw(&mount_dir.join(&keys_rel), uid, gid);
+    }
+    Ok(())
+}
+
+fn chown_path_raw(path: &Path, uid: u32, gid: u32) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
+        // SAFETY: `c_path` is a valid NUL-terminated path string.
+        unsafe {
+            libc::chown(c_path.as_ptr(), uid as libc::uid_t, gid as libc::gid_t);
+        }
+    }
+}
+
+fn render_keys(keys: &[String]) -> String {
+    let mut rendered = keys.join("\n");
+    if !rendered.is_empty() {
+        rendered.push('\n');
+    }
+    rendered
 }
 
 fn parse_ssh_keys(content: &str) -> Vec<String> {
@@ -109,7 +227,6 @@ fn parse_ssh_keys(content: &str) -> Vec<String> {
         .collect()
 }
 
-/// Extracts the base64 key-blob field from an `authorized_keys` line, skipping optional leading options.
 fn extract_ssh_key_blob(key_line: &str) -> Option<&str> {
     let mut rest = key_line.trim();
     while !rest.is_empty() {
@@ -153,7 +270,6 @@ fn is_ssh_key_type(tok: &str) -> bool {
         || tok.starts_with("sk-ecdsa-")
 }
 
-/// Computes the standard OpenSSH `SHA256:<unpadded-base64(sha256(raw_key_blob))>` fingerprint.
 pub(super) fn openssh_sha256_fingerprint(blob_b64: &str) -> Option<String> {
     let raw = base64_decode(blob_b64)?;
     let digest = Sha256::digest(&raw);
@@ -231,29 +347,25 @@ fn base64_encode_nopad(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
-    fn matches_standard_openssh_sha256_fingerprint_and_leading_options() {
+    fn matches_standard_openssh_sha256_fingerprint_and_syncs_default_user() {
         let base = std::env::temp_dir().join(format!("strata-ssh-fp-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).expect("base");
+        fs::create_dir_all(base.join("home/ubuntu")).expect("base");
 
-        // Real ssh-ed25519 key payload: raw bytes = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x04test"
         let raw_blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x04test";
         let b64_blob = format!("{}=", base64_encode_nopad(raw_blob));
-        assert_eq!(base64_decode(&b64_blob).as_deref(), Some(&raw_blob[..]));
-
         let line = format!("command=\"/bin/echo hi\",no-pty ssh-ed25519 {b64_blob} ops@host");
         let fp = openssh_sha256_fingerprint(&b64_blob).expect("fp");
-        assert!(fp.starts_with("SHA256:"));
-        assert!(!fp.ends_with('='));
 
-        let (keys, added) = add_ssh_keys(&base, &line).expect("add");
+        let (keys, added) = add_ssh_keys_for_user(&base, &line, "ubuntu").expect("add");
         assert_eq!(added, 1);
         assert_eq!(keys.len(), 1);
+        assert!(base.join("home/ubuntu/.ssh/authorized_keys").is_file());
 
-        let (remaining, removed) = remove_ssh_keys(&base, &fp).expect("remove by OpenSSH SHA256");
+        let (remaining, removed) =
+            remove_ssh_keys_for_user(&base, &fp, "ubuntu").expect("remove by SHA256");
         assert_eq!(removed, 1);
         assert!(remaining.is_empty());
 

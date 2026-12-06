@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end live Android device verification CLI for Strata Phase 1 & 2."""
+"""End-to-end live Android device verification CLI for Strata."""
 
 import argparse
 import sys
@@ -9,8 +9,13 @@ from verify_live.runner import DeviceRunner
 from verify_live.sideveil_checks import verify_sideveil_backend, verify_sideveil_ui
 
 
-def verify(dev: DeviceRunner, *, non_destructive: bool = False) -> None:
-    verify_core(dev, non_destructive=non_destructive)
+def verify(
+    dev: DeviceRunner,
+    *,
+    non_destructive: bool = False,
+    with_container: bool = False,
+) -> None:
+    verify_core(dev, non_destructive=non_destructive, with_container=with_container)
     verify_sideveil_backend(dev)
     print("[+] All Strata live verification checks PASSED!")
 
@@ -48,6 +53,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Force container-stopping tests even in ssh/host-exec modes",
     )
     parser.add_argument(
+        "--with-container",
+        action="store_true",
+        help="Run full container lifecycle smoke checks (creates/deletes a temporary container if none exists)",
+    )
+    parser.add_argument(
         "--ui-only",
         action="store_true",
         help="Run only the live SideVeil WebView mount check for strata.manager",
@@ -69,7 +79,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.ui_only:
             verify_sideveil_ui(dev, args.screenshot)
         else:
-            verify(dev, non_destructive=non_destructive)
+            verify(
+                dev,
+                non_destructive=non_destructive,
+                with_container=args.with_container,
+            )
             if args.screenshot:
                 verify_sideveil_ui(dev, args.screenshot)
     return 0

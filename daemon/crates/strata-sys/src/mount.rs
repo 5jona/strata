@@ -1,4 +1,7 @@
-//! Mount, unmount, `pivot_root`, `/proc/mounts` parsing, immutable flag clearing, and `FITRIM`.
+//! Mount, unmount, `pivot_root`, `/proc/mounts` parsing, idmapped mounts, and `FITRIM`.
+
+#[path = "mount/idmap.rs"]
+mod idmap;
 
 use std::collections::HashSet;
 use std::ffi::{CString, OsStr};
@@ -9,10 +12,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{SysError, SysResult};
 
+pub use idmap::mount_idmapped_tree;
+
 const FITRIM_IOCTL: u64 = 0xC018_5879;
-const FS_IOC_GETFLAGS: u64 = 0x8008_6601;
-const FS_IOC_SETFLAGS: u64 = 0x4008_6602;
-const FS_IMMUTABLE_FL: libc::c_long = 0x0000_0010;
 
 #[repr(C)]
 struct FsTrimRange {
@@ -225,54 +227,6 @@ pub fn pivot_root_in_place() -> SysResult<()> {
     Ok(())
 }
 
-/// Clears the ext4 `FS_IMMUTABLE_FL` attribute without following symlinks (e.g. stale `.rurienv`).
-pub fn clear_immutable_flag(path: &Path) -> SysResult<()> {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return Ok(());
-    };
-    if !meta.is_file() {
-        return Ok(());
-    }
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|e| SysError::path_io("open for getflags", path, e))?;
-    clear_immutable_flag_fd(file.as_raw_fd(), path)
-}
-
-/// Clears `FS_IMMUTABLE_FL` directly on an already-opened non-symlink regular file descriptor.
-pub fn clear_immutable_flag_fd(raw_fd: std::os::fd::RawFd, path: &Path) -> SysResult<()> {
-    let mut flags: libc::c_long = 0;
-    // SAFETY: `raw_fd` is a valid fd and `flags` is writable storage for `FS_IOC_GETFLAGS`.
-    let rc = unsafe {
-        libc::ioctl(
-            raw_fd,
-            FS_IOC_GETFLAGS as libc::Ioctl,
-            &mut flags as *mut libc::c_long,
-        )
-    };
-    if rc < 0 {
-        return Err(SysError::path_os("FS_IOC_GETFLAGS", path));
-    }
-    if (flags & FS_IMMUTABLE_FL) != 0 {
-        flags &= !FS_IMMUTABLE_FL;
-        // SAFETY: `raw_fd` is a valid fd and `flags` points to updated flags for `FS_IOC_SETFLAGS`.
-        let set_rc = unsafe {
-            libc::ioctl(
-                raw_fd,
-                FS_IOC_SETFLAGS as libc::Ioctl,
-                &flags as *const libc::c_long,
-            )
-        };
-        if set_rc < 0 {
-            return Err(SysError::path_os("FS_IOC_SETFLAGS", path));
-        }
-    }
-    Ok(())
-}
-
 /// Runs Linux `FITRIM` ioctl on a mounted directory to reclaim sparse ext4 image blocks.
 pub fn fstrim_path(mount_dir: &Path) -> SysResult<u64> {
     let dir =
@@ -296,7 +250,7 @@ pub fn fstrim_path(mount_dir: &Path) -> SysResult<u64> {
     Ok(range.len)
 }
 
-fn os_to_cstring(s: &OsStr) -> SysResult<CString> {
+pub(crate) fn os_to_cstring(s: &OsStr) -> SysResult<CString> {
     CString::new(s.as_bytes())
         .map_err(|_| SysError::InvalidCString(s.to_string_lossy().into_owned()))
 }
@@ -309,39 +263,5 @@ fn unescape_mount_field(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_proc_mounts_and_orders_deepest_first() {
-        let sample = "\
-/dev/block/loop9 /data/local/strata/containers/main/mnt ext4 rw,relatime 0 0\n\
-tmpfs /data/local/strata/containers/main/mnt/dev tmpfs rw 0 0\n\
-tmpfs /data/local/strata/containers/main/mnt/dev/shm tmpfs rw 0 0\n\
-/dev/block/loop2 /apex/other ext4 ro 0 0\n";
-        let mounts = parse_proc_mounts(sample);
-        assert_eq!(mounts.len(), 4);
-
-        let tree = select_mount_tree(&mounts, Path::new("/data/local/strata/containers/main/mnt"));
-        assert_eq!(
-            tree,
-            vec![
-                PathBuf::from("/data/local/strata/containers/main/mnt/dev/shm"),
-                PathBuf::from("/data/local/strata/containers/main/mnt/dev"),
-                PathBuf::from("/data/local/strata/containers/main/mnt"),
-            ]
-        );
-    }
-
-    #[test]
-    fn parses_mountinfo_ext4_targets() {
-        let sample = "\
-35 28 7:9 / /data/local/strata/containers/dev/mnt rw,relatime shared:1 - ext4 /dev/block/loop9 rw\n\
-36 35 0:30 / /data/local/strata/containers/dev/mnt/dev rw - tmpfs tmpfs rw\n\
-37 28 7:2 / /apex/other ro - ext4 /dev/block/loop2 ro\n";
-        let targets = parse_mountinfo_ext4_targets(sample);
-        assert!(targets.contains("/data/local/strata/containers/dev/mnt"));
-        assert!(targets.contains("/apex/other"));
-        assert!(!targets.contains("/data/local/strata/containers/dev/mnt/dev"));
-    }
-}
+#[path = "mount/tests.rs"]
+mod tests;

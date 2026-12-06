@@ -1,4 +1,4 @@
-//! Safe tar entry unpacking with Zip-Slip, symlink-ancestor, hardlink, and setuid hardening.
+//! Safe tar entry unpacking with Zip-Slip, symlink-ancestor, hardlink, and setuid bit preservation.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::error::{RuntimeError, RuntimeResult};
 
-/// Unpacks tar entries into `dest_dir`, rejecting traversal/symlink escapes, stripping setuid/setgid,
-/// and skipping `/dev/*` and device nodes.
+/// Unpacks tar entries into `dest_dir`, rejecting traversal/symlink escapes, preserving
+/// `0o7777` mode bits (`sudo`/`su` setuid), and skipping `/dev/*` and device nodes.
 pub(super) fn unpack_tar_safe<R: Read>(
     archive: &mut tar::Archive<R>,
     dest_dir: &Path,
@@ -72,7 +72,7 @@ pub(super) fn unpack_tar_safe<R: Read>(
                     source,
                 })?;
                 if let Some(m) = mode {
-                    set_dir_mode_nofollow(&target, m & 0o1777);
+                    set_dir_mode_nofollow(&target, m & 0o7777);
                 }
             }
             tar::EntryType::Regular | tar::EntryType::Continuous => {
@@ -99,8 +99,8 @@ pub(super) fn unpack_tar_safe<R: Read>(
                     source,
                 })?;
                 if let Some(m) = mode {
-                    // Strip setuid/setgid/sticky bits on extracted files to prevent root-setuid promotion.
-                    let _ = out.set_permissions(fs::Permissions::from_mode(m & 0o0777));
+                    // Preserve `0o7777` bits (including `04755` setuid on sudo/su/passwd for USER_NS).
+                    let _ = out.set_permissions(fs::Permissions::from_mode(m & 0o7777));
                 }
             }
             tar::EntryType::Symlink => {
@@ -216,7 +216,7 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn strips_setuid_replaces_dir_symlink_and_blocks_symlink_hardlink() {
+    fn preserves_setuid_replaces_dir_symlink_and_blocks_symlink_hardlink() {
         let base = std::env::temp_dir().join(format!("strata-unpack-sec-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let dest = base.join("dest");
@@ -244,7 +244,7 @@ mod tests {
                 .expect("dir");
 
             let mut file_hdr = tar::Header::new_gnu();
-            file_hdr.set_mode(0o6755);
+            file_hdr.set_mode(0o4755);
             file_hdr.set_size(4);
             file_hdr.set_cksum();
             b.append_data(&mut file_hdr, "sub/bin", &b"test"[..])
@@ -256,7 +256,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         unpack_tar_safe(&mut archive, &dest, &cancel).expect("unpack");
 
-        // `sub` must be a real directory (not symlink), outside dir untouched, setuid stripped.
+        // `sub` must be a real directory (not symlink), outside dir untouched, setuid preserved.
         assert!(
             fs::symlink_metadata(dest.join("sub"))
                 .expect("sub")
@@ -267,7 +267,7 @@ mod tests {
             .expect("bin")
             .permissions()
             .mode();
-        assert_eq!(file_mode & 0o7000, 0, "setuid/setgid must be stripped");
+        assert_eq!(file_mode & 0o7777, 0o4755, "setuid bits must be preserved");
 
         // 2. Archive attempting to hardlink to a symlink must be rejected.
         let mut bad_tar = Vec::new();

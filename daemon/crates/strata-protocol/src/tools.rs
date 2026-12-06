@@ -1,4 +1,4 @@
-//! Pure validation, blocklist enforcement, and secret redaction for container tool management.
+//! Pure validation, protected package checks, and secret redaction for container tool management.
 
 use thiserror::Error;
 
@@ -8,21 +8,13 @@ const MAX_SPEC_LEN: usize = 160;
 const MAX_URL_LEN: usize = 256;
 const MAX_SECRET_LEN: usize = 256;
 
-/// Packages forbidden inside ColorOS/GKI Strata containers (ADR-005 / ADR-008).
-const FORBIDDEN_INSTALL_PACKAGES: [&str; 6] = [
-    "openssh",
-    "openssh-server",
-    "openssh-sftp-server-privsep",
-    "sshd",
-    "sudo",
-    "policykit-1",
-];
-
 /// Core system/transport packages protected against accidental uninstall via UI/RPC.
-const PROTECTED_UNINSTALL_PACKAGES: [&str; 6] = [
-    "dropbear",
-    "dropbear-bin",
+const PROTECTED_UNINSTALL_PACKAGES: [&str; 8] = [
+    "systemd",
+    "openssh-server",
     "openssh-sftp-server",
+    "sudo",
+    "iproute2",
     "ca-certificates",
     "libc6",
     "bash",
@@ -35,7 +27,7 @@ pub enum ToolValidationError {
     EmptyPackageList,
     #[error("invalid package spec '{0}': {1}")]
     InvalidPackageSpec(String, &'static str),
-    #[error("package '{0}' is forbidden on ColorOS/GKI Strata containers ({1})")]
+    #[error("package '{0}' is protected ({1})")]
     ForbiddenPackage(String, &'static str),
     #[error("invalid URL '{0}': {1}")]
     InvalidUrl(String, &'static str),
@@ -46,7 +38,7 @@ pub enum ToolValidationError {
 }
 
 /// Validates a package specification for `manager`, rejecting shell metacharacters,
-/// flag injection (`-...`), path traversal (`..`), and ColorOS-unsafe packages.
+/// flag injection (`-...`), path traversal (`..`), and protected runtime uninstalls.
 pub fn validate_package_spec(
     manager: ToolManagerKind,
     raw: &str,
@@ -127,9 +119,6 @@ pub fn validate_package_spec(
             b.is_ascii_alphanumeric()
                 || matches!(b, b'.' | b'_' | b'-' | b'@' | b'[' | b']' | b',' | b'=')
         }),
-        ToolManagerKind::Bundle => trimmed
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
         ToolManagerKind::System | ToolManagerKind::Manual => {
             return Err(ToolValidationError::InvalidPackageSpec(
                 trimmed.to_owned(),
@@ -145,12 +134,6 @@ pub fn validate_package_spec(
     }
 
     let base = normalize_package_base(trimmed);
-    if is_install && FORBIDDEN_INSTALL_PACKAGES.contains(&base.as_str()) {
-        return Err(ToolValidationError::ForbiddenPackage(
-            trimmed.to_owned(),
-            "blocked by ADR-005/ADR-008 ColorOS watchdog and root-default policy",
-        ));
-    }
     if !is_install && PROTECTED_UNINSTALL_PACKAGES.contains(&base.as_str()) {
         return Err(ToolValidationError::ForbiddenPackage(
             trimmed.to_owned(),
@@ -292,7 +275,6 @@ fn normalize_package_base(spec: &str) -> String {
         {
             rest
         }
-        // APT multiarch qualifier like `openssh-server:arm64`.
         Some((pkg, _arch)) => pkg,
         None => without_at,
     };
@@ -304,96 +286,5 @@ fn normalize_package_base(spec: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validates_package_specs_and_blocks_shell_injection() {
-        assert_eq!(
-            validate_package_spec(ToolManagerKind::Mise, "ripgrep", true).expect("ripgrep"),
-            "ripgrep"
-        );
-        assert_eq!(
-            validate_package_spec(ToolManagerKind::Mise, "aqua:BurntSushi/ripgrep@14", true)
-                .expect("aqua"),
-            "aqua:BurntSushi/ripgrep@14"
-        );
-        assert_eq!(
-            validate_package_spec(ToolManagerKind::Mise, "npm:@biomejs/biome@2", true)
-                .expect("scoped npm"),
-            "npm:@biomejs/biome@2"
-        );
-        assert_eq!(
-            validate_package_spec(ToolManagerKind::Apt, "python3-dev", true).expect("apt"),
-            "python3-dev"
-        );
-        assert_eq!(
-            validate_package_spec(ToolManagerKind::Uv, "ruff==0.9.1", true).expect("uv"),
-            "ruff==0.9.1"
-        );
-
-        for bad in [
-            "",
-            "--help",
-            "-rf",
-            "../evil",
-            "jq; rm -rf /",
-            "jq && id",
-            "jq | cat",
-            "jq$(whoami)",
-            "jq\nid",
-            "jq `id`",
-        ] {
-            assert!(
-                validate_package_spec(ToolManagerKind::Mise, bad, true).is_err(),
-                "expected rejection for '{bad}'"
-            );
-            assert!(
-                validate_package_spec(ToolManagerKind::Apt, bad, true).is_err(),
-                "expected apt rejection for '{bad}'"
-            );
-        }
-    }
-
-    #[test]
-    fn enforces_coloros_openssh_blocklist_and_protected_uninstall() {
-        for forbidden in [
-            "openssh",
-            "openssh-server",
-            "openssh-server=1:9.6",
-            "sudo",
-            "sshd",
-        ] {
-            let err = validate_package_spec(ToolManagerKind::Apt, forbidden, true)
-                .expect_err("must block forbidden package");
-            assert!(matches!(err, ToolValidationError::ForbiddenPackage(_, _)));
-        }
-        assert!(matches!(
-            validate_package_spec(ToolManagerKind::Apk, "openssh", true),
-            Err(ToolValidationError::ForbiddenPackage(_, _))
-        ));
-        assert!(matches!(
-            validate_package_spec(ToolManagerKind::Pacman, "openssh", true),
-            Err(ToolValidationError::ForbiddenPackage(_, _))
-        ));
-        assert!(validate_package_spec(ToolManagerKind::Apt, "openssh-client", true).is_ok());
-
-        for protected in ["dropbear-bin", "openssh-sftp-server", "ca-certificates"] {
-            let err = validate_package_spec(ToolManagerKind::Apt, protected, false)
-                .expect_err("must protect base package from uninstall");
-            assert!(matches!(err, ToolValidationError::ForbiddenPackage(_, _)));
-        }
-    }
-
-    #[test]
-    fn redacts_secrets_and_validates_urls() {
-        assert_eq!(redact_secret(""), "");
-        assert_eq!(redact_secret("short"), "****");
-        assert_eq!(redact_secret("ghp_1234567890abcd"), "ghp_...abcd");
-        assert!(validate_http_url("https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports").is_ok());
-        assert!(validate_http_url("ftp://example.com").is_err());
-        assert!(validate_http_url("https://example.com/$(id)").is_err());
-        assert!(validate_token_secret("ghp_validToken_123").is_ok());
-        assert!(validate_token_secret("bad token\n").is_err());
-    }
-}
+#[path = "tools/tests.rs"]
+mod tests;

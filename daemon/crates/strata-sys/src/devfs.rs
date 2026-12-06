@@ -1,4 +1,5 @@
-//! Minimal safe `tmpfs /dev` provisioning (no `DEVTMPFS`) and explicit full host-runtime mode.
+//! Container `tmpfs /dev` assembly (`init_user_ns`), container-owned `devpts` (`user_ns`),
+//! and explicit `host_runtime` / `Debug` mode bind mounts.
 
 use std::ffi::CString;
 use std::fs;
@@ -31,7 +32,7 @@ impl Drop for UmaskGuard {
 }
 
 /// Core safe character device nodes created inside container `tmpfs /dev`.
-/// Raw storage block devices (`/dev/block/*`) are intentionally excluded by default.
+/// `/dev/ptmx` is symlinked to `pts/ptmx` so container PTYs use the container-owned `devpts`.
 const SAFE_CHAR_DEVS: &[(&str, u32, u32, u32)] = &[
     ("null", 1, 3, 0o666),
     ("zero", 1, 5, 0o666),
@@ -39,69 +40,36 @@ const SAFE_CHAR_DEVS: &[(&str, u32, u32, u32)] = &[
     ("random", 1, 8, 0o666),
     ("urandom", 1, 9, 0o666),
     ("tty", 5, 0, 0o666),
-    ("ptmx", 5, 2, 0o666),
 ];
 
-/// Standard `/dev` stdio symlinks pointing to `/proc/self/fd`.
+/// Standard `/dev` symlinks pointing to `/proc/self/fd` and `pts/ptmx`.
 const DEV_SYMLINKS: &[(&str, &str)] = &[
     ("fd", "/proc/self/fd"),
     ("stdin", "/proc/self/fd/0"),
     ("stdout", "/proc/self/fd/1"),
     ("stderr", "/proc/self/fd/2"),
+    ("ptmx", "pts/ptmx"),
 ];
 
-/// Sets up standard isolated `/proc`, `/sys`, minimal `tmpfs /dev`, `mode=1777` `tmpfs /dev/shm`,
-/// bind-mounted `/dev/pts`, and any validated `extra_char_devs`.
-pub fn setup_isolated_virtual_fs(rootfs: &Path, extra_char_devs: &[String]) -> SysResult<()> {
-    let proc_dir = rootfs.join("proc");
-    let sys_dir = rootfs.join("sys");
+/// Assembles `<rootfs>/dev` in `init_user_ns` (inside Stage-2 helper `mnt_ns`) before entering `user_ns`:
+/// mounts `tmpfs` owned by `uid_base`, creates standard char devs + `extra_char_devs` chowned to
+/// `uid_base`, creates `pts`/`shm`/`mqueue` dirs, symlinks `ptmx -> pts/ptmx`, and mounts `dev/shm`.
+pub fn setup_userns_dev_tree(
+    rootfs: &Path,
+    uid_base: u32,
+    extra_char_devs: &[String],
+) -> SysResult<()> {
     let dev_dir = rootfs.join("dev");
-    ensure_dir(&proc_dir)?;
-    ensure_dir(&sys_dir)?;
     ensure_dir(&dev_dir)?;
 
-    mount::mount(
-        Some(Path::new("proc")),
-        &proc_dir,
-        Some("proc"),
-        libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_NODEV,
-        None,
-    )?;
-
-    // Mount fresh sysfs when allowed; fall back to read-only bind of host /sys on restrictive kernels.
-    if mount::mount(
-        Some(Path::new("sysfs")),
-        &sys_dir,
-        Some("sysfs"),
-        libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_NODEV,
-        None,
-    )
-    .is_err()
-    {
-        mount::mount(
-            Some(Path::new("/sys")),
-            &sys_dir,
-            None,
-            libc::MS_BIND | libc::MS_REC,
-            None,
-        )?;
-        let existing_flags = crate::procfs::read_mount_flags(&sys_dir).unwrap_or(0);
-        mount::mount(
-            None,
-            &sys_dir,
-            None,
-            existing_flags | libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY,
-            None,
-        )?;
-    }
-
+    let dev_opts = format!("mode=0755,size=16m,uid={uid_base},gid={uid_base}");
     // Minimal tmpfs /dev (must NOT pass MS_NODEV so created character devices remain usable).
     mount::mount(
         Some(Path::new("tmpfs")),
         &dev_dir,
         Some("tmpfs"),
         libc::MS_NOSUID,
-        Some("mode=0755,size=16m"),
+        Some(&dev_opts),
     )?;
 
     {
@@ -110,6 +78,7 @@ pub fn setup_isolated_virtual_fs(rootfs: &Path, extra_char_devs: &[String]) -> S
             let dev_path = dev_dir.join(name);
             let rdev = libc::makedev(major, minor);
             mknod_char(&dev_path, mode, rdev)?;
+            chown_node(&dev_path, uid_base, uid_base)?;
         }
 
         for &(link_name, target) in DEV_SYMLINKS {
@@ -118,15 +87,43 @@ pub fn setup_isolated_virtual_fs(rootfs: &Path, extra_char_devs: &[String]) -> S
             symlink(target, &link_path).map_err(|e| SysError::path_io("symlink", &link_path, e))?;
         }
 
+        for sub in ["pts", "shm", "mqueue"] {
+            let sub_dir = dev_dir.join(sub);
+            ensure_dir(&sub_dir)?;
+            chown_node(&sub_dir, uid_base, uid_base)?;
+        }
+
         for extra in extra_char_devs {
-            if !expose_host_char_dev_optional(&dev_dir, extra)? {
+            if !expose_host_char_dev_owned(&dev_dir, extra, uid_base)? {
                 eprintln!("strata: optional host char dev '/dev/{extra}' not found, skipping");
             }
         }
     }
 
-    setup_dev_shm_and_pts(&dev_dir)?;
+    let shm_dir = dev_dir.join("shm");
+    let shm_opts = format!("mode=1777,uid={uid_base},gid={uid_base}");
+    mount::mount(
+        Some(Path::new("tmpfs")),
+        &shm_dir,
+        Some("tmpfs"),
+        libc::MS_NOSUID | libc::MS_NODEV,
+        Some(&shm_opts),
+    )?;
     Ok(())
+}
+
+/// Mounts a container-owned `devpts` (`newinstance,ptmxmode=0666,mode=0620,gid=5`) on `pts_dir`.
+/// Must be called **inside** `container_user_ns` + `mnt_ns` so `s_user_ns == container_user_ns`
+/// and `ttyname()` / `/dev/ptmx` PTY allocation work natively.
+pub fn mount_container_devpts(pts_dir: &Path) -> SysResult<()> {
+    ensure_dir(pts_dir)?;
+    mount::mount(
+        Some(Path::new("devpts")),
+        pts_dir,
+        Some("devpts"),
+        libc::MS_NOSUID | libc::MS_NOEXEC,
+        Some("newinstance,ptmxmode=0666,mode=0620,gid=5"),
+    )
 }
 
 /// Sets up explicit full host-runtime mode (`debug` or `hostRuntime=true`), bind-mounting
@@ -151,46 +148,28 @@ pub fn setup_host_runtime_virtual_fs(rootfs: &Path) -> SysResult<()> {
     Ok(())
 }
 
-fn setup_dev_shm_and_pts(dev_dir: &Path) -> SysResult<()> {
-    let shm_dir = dev_dir.join("shm");
-    ensure_dir(&shm_dir)?;
-    mount::mount(
-        Some(Path::new("tmpfs")),
-        &shm_dir,
-        Some("tmpfs"),
-        libc::MS_NOSUID | libc::MS_NODEV,
-        Some("mode=1777"),
-    )?;
-
-    let pts_dir = dev_dir.join("pts");
-    ensure_dir(&pts_dir)?;
-    if Path::new("/dev/pts").is_dir() {
-        mount::mount(
-            Some(Path::new("/dev/pts")),
-            &pts_dir,
-            None,
-            libc::MS_BIND,
-            None,
-        )?;
-    }
-    Ok(())
-}
-
-/// Exposes a host character device node inside `container_dev_dir`.
+/// Exposes a host character device node inside `container_dev_dir` owned by `uid_base:uid_base`.
 ///
 /// Returns `Ok(true)` when created, `Ok(false)` when the host node does not exist
 /// (`ErrorKind::NotFound`), and `Err` on non-character-device targets or real syscall failures.
-pub fn expose_host_char_dev_optional(
+pub fn expose_host_char_dev_owned(
     container_dev_dir: &Path,
     relative_name: &str,
+    uid_base: u32,
 ) -> SysResult<bool> {
-    expose_char_dev_from_root(Path::new("/dev"), container_dev_dir, relative_name)
+    expose_char_dev_from_root(
+        Path::new("/dev"),
+        container_dev_dir,
+        relative_name,
+        Some(uid_base),
+    )
 }
 
 fn expose_char_dev_from_root(
     host_dev_root: &Path,
     container_dev_dir: &Path,
     relative_name: &str,
+    uid_base: Option<u32>,
 ) -> SysResult<bool> {
     let host_dev = host_dev_root.join(relative_name);
     let meta = match fs::metadata(&host_dev) {
@@ -207,9 +186,15 @@ fn expose_char_dev_from_root(
     let dst = container_dev_dir.join(relative_name);
     if let Some(parent) = dst.parent() {
         ensure_dir(parent)?;
+        if let Some(uid) = uid_base {
+            let _ = chown_node(parent, uid, uid);
+        }
     }
     let perms = meta.mode() & 0o666;
     mknod_char(&dst, if perms == 0 { 0o660 } else { perms }, meta.rdev())?;
+    if let Some(uid) = uid_base {
+        chown_node(&dst, uid, uid)?;
+    }
     Ok(true)
 }
 
@@ -225,7 +210,21 @@ fn mknod_char(path: &Path, perms: u32, rdev: libc::dev_t) -> SysResult<()> {
     Ok(())
 }
 
+fn chown_node(path: &Path, uid: u32, gid: u32) -> SysResult<()> {
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| SysError::InvalidCString(path.to_string_lossy().into_owned()))?;
+    // SAFETY: `c_path` is a valid NUL-terminated path string.
+    let rc = unsafe { libc::chown(c_path.as_ptr(), uid as libc::uid_t, gid as libc::gid_t) };
+    if rc < 0 {
+        return Err(SysError::path_os("chown", path));
+    }
+    Ok(())
+}
+
 fn ensure_dir(path: &Path) -> SysResult<()> {
+    if path.is_dir() {
+        return Ok(());
+    }
     fs::create_dir_all(path).map_err(|e| SysError::path_io("mkdir", path, e))
 }
 
@@ -242,13 +241,13 @@ mod tests {
         fs::create_dir_all(&host_root).expect("create host_dev");
         fs::create_dir_all(&dst_root).expect("create dst_dev");
 
-        let missing = expose_char_dev_from_root(&host_root, &dst_root, "uinput")
+        let missing = expose_char_dev_from_root(&host_root, &dst_root, "uinput", None)
             .expect("missing optional dev should return Ok(false)");
         assert!(!missing);
 
         let reg_file = host_root.join("not_a_chardev");
         fs::write(&reg_file, b"plain").expect("write regular file");
-        let err = expose_char_dev_from_root(&host_root, &dst_root, "not_a_chardev");
+        let err = expose_char_dev_from_root(&host_root, &dst_root, "not_a_chardev", None);
         assert!(matches!(
             err,
             Err(SysError::InvalidArgument {

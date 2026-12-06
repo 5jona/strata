@@ -1,4 +1,4 @@
-//! L2b display geometry mapping, trajectory planning, and gesture dispatch.
+//! Display geometry mapping, trajectory planning, and uinput gesture dispatch.
 
 mod uinput;
 

@@ -9,9 +9,9 @@ import { createStrataClient, invokeStrataRpc } from '../src/plugin/strataRpc.ts'
 import {
   getCustomCharDevs,
   getCustomMounts,
-  hasL5DiagMounts,
+  hasKernelDiagMounts,
   toggleCharDev,
-  toggleL5DiagMounts,
+  toggleKernelDiagMounts,
 } from '../src/shared/passthrough.ts';
 import {
   buildBootstrapCommand,
@@ -29,7 +29,7 @@ import {
   summarizeSshKey,
   toLogEntries,
 } from '../src/shared/strataFormat.ts';
-import { L5_DIAG_MOUNTS, STRATA_EVENTS, STRATA_METHODS } from '../src/types.ts';
+import { KERNEL_DIAG_MOUNTS, STRATA_EVENTS, STRATA_METHODS } from '../src/types.ts';
 
 test('formatters produce stable human-readable output', () => {
   assert.equal(formatBytes(512), '512 B');
@@ -96,31 +96,31 @@ test('mock Strata transport handles lifecycle, HUD, and streaming tasks', async 
   assert.ok(logs.entries.length >= 2);
 });
 
-test('passthrough helpers merge/strip L5 mounts and char devs without clobbering custom entries', () => {
+test('passthrough helpers merge/strip kernel diagnostic mounts and char devs without clobbering custom entries', () => {
   const customMount = {
     hostPath: '/data/local/tmp/work',
     containerPath: '/mnt/work',
     readOnly: false,
   };
-  assert.equal(hasL5DiagMounts([customMount]), false);
+  assert.equal(hasKernelDiagMounts([customMount]), false);
 
-  const enabled = toggleL5DiagMounts([customMount], true);
-  assert.equal(hasL5DiagMounts(enabled), true);
+  const enabled = toggleKernelDiagMounts([customMount], true);
+  assert.equal(hasKernelDiagMounts(enabled), true);
   assert.deepEqual(getCustomMounts(enabled), [customMount]);
-  assert.equal(L5_DIAG_MOUNTS.length, 3);
+  assert.equal(KERNEL_DIAG_MOUNTS.length, 3);
   assert.ok(
-    L5_DIAG_MOUNTS.some(
+    KERNEL_DIAG_MOUNTS.some(
       (m) => m.hostPath === '/sys/fs/bpf' && m.containerPath === '/sys/fs/bpf' && m.readOnly,
     ),
   );
-  assert.equal(enabled.length, 1 + L5_DIAG_MOUNTS.length);
+  assert.equal(enabled.length, 1 + KERNEL_DIAG_MOUNTS.length);
 
-  // Re-enabling must not duplicate L5 mounts.
-  const enabledAgain = toggleL5DiagMounts(enabled, true);
+  // Re-enabling must not duplicate kernel diagnostic mounts.
+  const enabledAgain = toggleKernelDiagMounts(enabled, true);
   assert.equal(enabledAgain.length, enabled.length);
 
-  const disabled = toggleL5DiagMounts(enabled, false);
-  assert.equal(hasL5DiagMounts(disabled), false);
+  const disabled = toggleKernelDiagMounts(enabled, false);
+  assert.equal(hasKernelDiagMounts(disabled), false);
   assert.deepEqual(disabled, [customMount]);
 
   const devs1 = toggleCharDev(['binder'], 'uinput', true);
@@ -136,18 +136,18 @@ test('mock Strata transport persists hostRuntime, extraCharDevs, and extraMounts
     container: 'main',
     hostRuntime: true,
     extraCharDevs: ['uinput', 'net/tun'],
-    extraMounts: [...L5_DIAG_MOUNTS],
+    extraMounts: [...KERNEL_DIAG_MOUNTS],
   });
   assert.equal(patched.config.hostRuntime, true);
   assert.deepEqual(patched.config.extraCharDevs, ['uinput', 'net/tun']);
-  assert.deepEqual(patched.config.extraMounts, [...L5_DIAG_MOUNTS]);
+  assert.deepEqual(patched.config.extraMounts, [...KERNEL_DIAG_MOUNTS]);
 
   const fetched = await transport.invokePlugin(STRATA_METHODS.CONTAINER_CONFIG_GET, {
     container: 'main',
   });
   assert.equal(fetched.config.hostRuntime, true);
   assert.deepEqual(fetched.config.extraCharDevs, ['uinput', 'net/tun']);
-  assert.deepEqual(fetched.config.extraMounts, [...L5_DIAG_MOUNTS]);
+  assert.deepEqual(fetched.config.extraMounts, [...KERNEL_DIAG_MOUNTS]);
 });
 
 test('parseSshPort and formatMaintenanceToast validate ports and format op labels', () => {

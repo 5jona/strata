@@ -261,7 +261,7 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
                 <Suspense fallback={TAB_FALLBACK}>
                   <LazyKsuDiagnosticsTab
                     daemonLogs={rt.daemonLogs}
-                    dropbearLogs={rt.dropbearLogs}
+                    containerLogs={rt.containerLogs}
                     capabilities={rt.capabilities}
                     hasContainer={active !== null}
                     busy={rt.busyKey !== null}

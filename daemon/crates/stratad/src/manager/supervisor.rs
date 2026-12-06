@@ -10,6 +10,7 @@ use strata_sys::{namespace, pidfd::PidFd};
 use tokio::io::unix::AsyncFd;
 
 use crate::error::{DaemonError, DaemonResult};
+use crate::manager::host_exec::spawn_host_exec_bridge;
 use crate::manager::launch::{build_stage2_spec, spawn_stage2_init};
 use crate::manager::{ContainerManager, ContainerSlot, StopOutcome};
 
@@ -62,6 +63,8 @@ impl ContainerManager {
             live.generation = live.generation.saturating_add(1);
             live.phase = ContainerPhase::Stopping;
             live.restart_backoff.reset();
+            live.stop_host_exec();
+            live.stop_netstack();
             (prev, live.ns_pid, live.mnt_ns_inode)
         };
         self.emit_state_changed(id, prev_phase, ContainerPhase::Stopping)
@@ -78,7 +81,13 @@ impl ContainerManager {
         let cid = id.to_owned();
         let cfg_owned = cfg.clone();
         let report = tokio::task::spawn_blocking(move || {
-            storage::teardown_container(&cid, &cfg_owned, ns_pid, mnt_ns)
+            storage::teardown_container_graceful(
+                &cid,
+                &cfg_owned,
+                ns_pid,
+                mnt_ns,
+                Some(cfg_owned.init_mode),
+            )
         })
         .await
         .map_err(|e| DaemonError::join("teardown join", e))??;
@@ -139,22 +148,23 @@ impl ContainerManager {
             return Err(daemon_err);
         }
 
-        if cfg.ssh.enabled && cfg.init_command.is_empty() {
-            let dropbear_bin = std::path::Path::new(&cfg.mount_dir).join("usr/sbin/dropbear");
-            if !dropbear_bin.is_file() {
-                let cid = id.to_owned();
-                let cleanup_cfg = cfg.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    storage::teardown_container(&cid, &cleanup_cfg, None, None)
-                })
-                .await;
-                let msg = format!(
-                    "Dropbear SSH is enabled for '{id}' but /usr/sbin/dropbear is missing in rootfs. Disable ssh.enabled to boot as a clean container and install dropbear-bin + host keys via terminal, or recreate without enableSsh."
-                );
-                self.mark_failed(id, slot, &msg).await;
-                return Err(DaemonError::InvalidState(msg));
+        let host_exec_stop = if cfg.host_bridge {
+            match spawn_host_exec_bridge(id, cfg) {
+                Ok(tx) => Some(tx),
+                Err(msg) => {
+                    let cid = id.to_owned();
+                    let cleanup_cfg = cfg.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        storage::teardown_container(&cid, &cleanup_cfg, None, None)
+                    })
+                    .await;
+                    self.mark_failed(id, slot, &msg).await;
+                    return Err(DaemonError::Internal(msg));
+                }
             }
-        }
+        } else {
+            None
+        };
 
         let spec = build_stage2_spec(id, cfg);
         let self_exe = self.self_exe.clone();
@@ -164,9 +174,18 @@ impl ContainerManager {
                 .await
                 .map_err(|e| DaemonError::join("spawn join", e))?;
 
-        let (child, pid, pidfd, mnt_ns_inode) = match spawn_res {
+        let crate::manager::launch::Stage2Spawned {
+            mut child,
+            ns_pid: pid,
+            pidfd,
+            mnt_ns_inode,
+            tun_fd,
+        } = match spawn_res {
             Ok(launched) => launched,
             Err(msg) => {
+                if let Some(tx) = host_exec_stop {
+                    let _ = tx.send(true);
+                }
                 let cid = id.to_owned();
                 let cleanup_cfg = cfg.clone();
                 let _ = tokio::task::spawn_blocking(move || {
@@ -178,8 +197,35 @@ impl ContainerManager {
             }
         };
 
+        let netstack_stop = if let Some(fd) = tun_fd {
+            match crate::netstack::spawn_container_netstack(id, fd, pid, cfg) {
+                Ok(handle) => Some(handle.stop_tx),
+                Err(msg) => {
+                    if let Some(tx) = host_exec_stop {
+                        let _ = tx.send(true);
+                    }
+                    let cid = id.to_owned();
+                    let cleanup_cfg = cfg.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        storage::teardown_container(&cid, &cleanup_cfg, Some(pid), mnt_ns_inode)
+                    })
+                    .await;
+                    self.mark_failed(id, slot, &msg).await;
+                    return Err(DaemonError::Internal(msg));
+                }
+            }
+        } else {
+            None
+        };
+
         let generation = {
             let mut live = slot.state.write().await;
+            live.stop_host_exec();
+            live.stop_netstack();
+            live.host_exec_stop = host_exec_stop;
+            live.netstack_stop = netstack_stop;
             live.phase = ContainerPhase::Running;
             live.ns_pid = Some(pid);
             live.mnt_ns_inode = mnt_ns_inode;
@@ -208,6 +254,8 @@ impl ContainerManager {
         let prev = {
             let mut live = slot.state.write().await;
             let prev = live.phase;
+            live.stop_host_exec();
+            live.stop_netstack();
             live.phase = ContainerPhase::Failed;
             live.ns_pid = None;
             live.mnt_ns_inode = None;
@@ -246,6 +294,8 @@ impl ContainerManager {
                     return;
                 }
                 let ran_for_ms = started.elapsed().as_millis() as u64;
+                live.stop_host_exec();
+                live.stop_netstack();
                 let (prev, ns_pid, mnt_ns, delay_ms) = live.record_unexpected_exit(
                     ran_for_ms,
                     format!("container init exited ({exit_status:?})"),

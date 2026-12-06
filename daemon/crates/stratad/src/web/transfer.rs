@@ -17,6 +17,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde::Deserialize;
 use serde_json::json;
+use strata_protocol::capabilities::InitMode;
 use strata_protocol::rpc::ContainerCreateParams;
 use strata_runtime::{provision::export::write_tar_gz_directory, storage};
 use strata_sys::mount;
@@ -46,11 +47,13 @@ pub(super) struct ImportQuery {
     pub(super) host_bridge: bool,
     pub(super) extra_char_devs: Option<String>,
     #[serde(default)]
-    pub(super) l5_diagnostic_mounts: bool,
+    pub(super) kernel_diagnostic_mounts: bool,
     #[serde(default = "default_true")]
     pub(super) sync_android_dns: bool,
     #[serde(default = "default_true")]
     pub(super) noatime: bool,
+    pub(super) init_mode: Option<InitMode>,
+    pub(super) default_user: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,9 +157,13 @@ pub(super) async fn handle_image_import(
         set_default: q.set_default,
         host_bridge: q.host_bridge,
         extra_char_devs,
-        l5_diagnostic_mounts: q.l5_diagnostic_mounts,
+        kernel_diagnostic_mounts: q.kernel_diagnostic_mounts,
         sync_android_dns: q.sync_android_dns,
         noatime: q.noatime,
+        init_mode: q.init_mode,
+        default_user: q.default_user,
+        uid_map_start: None,
+        uid_map_count: None,
     };
 
     match state

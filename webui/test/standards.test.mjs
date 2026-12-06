@@ -56,7 +56,7 @@ test('webui source files obey bridge, token, and refresh-rate standards', () => 
   }
 });
 
-test('compiled SideVeil plugin package matches manifest.ts and Vite + Pochita bundle invariants', () => {
+test('compiled SideVeil plugin package matches manifest.ts and Vite + Gojona bundle invariants', () => {
   const manifestPath = path.join(REPO_ROOT, 'module/plugins/strata.manager/manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
@@ -80,10 +80,7 @@ test('compiled SideVeil plugin package matches manifest.ts and Vite + Pochita bu
     assert.ok(fs.existsSync(targetHtml), `Missing compiled bundle: ${targetHtml}`);
     const html = fs.readFileSync(targetHtml, 'utf8');
     assert.match(html, /<meta\s+name="color-scheme"\s+content="light dark"/i);
-    assert.ok(
-      html.includes('pochita:color-scheme'),
-      `${targetHtml} missing theme bootstrap script`,
-    );
+    assert.ok(html.includes('gojona:color-scheme'), `${targetHtml} missing theme bootstrap script`);
     assert.match(
       html,
       /<script\s+type="module"\s+crossorigin\s+src="\.\/assets\/[^"]+\.js"><\/script>/,

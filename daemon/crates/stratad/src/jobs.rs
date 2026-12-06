@@ -1,6 +1,7 @@
 //! Asynchronous container creation and streaming import job coordinator.
 
 pub(crate) mod create;
+mod post_provision;
 mod raw_image;
 mod tracker;
 
@@ -163,11 +164,16 @@ impl ProvisionJobManager {
         }
 
         let snapshot = self.config_store.snapshot().await;
-        let (ssh_port, reservation) = self.manager.reserve_provision(
+        let uid_count = params
+            .uid_map_count
+            .unwrap_or(strata_protocol::constants::DEFAULT_UID_MAP_COUNT);
+        let (ssh_port, uid_map_start, reservation) = self.manager.reserve_provision(
             &params.id,
             &snapshot,
             params.ssh_port,
             params.enable_ssh,
+            params.uid_map_start,
+            uid_count,
         )?;
 
         let mut cfg = ContainerConfig::default_for_id(&params.id);
@@ -194,9 +200,20 @@ impl ProvisionJobManager {
             None if params.host_bridge => cfg.extra_char_devs,
             None => Vec::new(),
         };
-        if params.l5_diagnostic_mounts {
-            cfg.extra_mounts = strata_protocol::config::l5_diag_mounts();
+        if params.kernel_diagnostic_mounts {
+            cfg.extra_mounts = strata_protocol::config::kernel_diag_mounts();
         }
+        if let Some(mode) = params.init_mode {
+            cfg.init_mode = mode;
+        }
+        if let Some(user) = &params.default_user {
+            let trimmed = user.trim();
+            if !trimmed.is_empty() {
+                cfg.default_user = trimmed.to_owned();
+            }
+        }
+        cfg.uid_map_start = uid_map_start;
+        cfg.uid_map_count = uid_count;
         strata_protocol::config::validate_container_config(&params.id, &cfg)?;
         Ok((params.id.clone(), cfg, reservation))
     }
@@ -300,7 +317,7 @@ impl ProvisionJobManager {
         let jid = job_id.to_owned();
         let rt_handle = tokio::runtime::Handle::current();
 
-        tokio::task::spawn_blocking(move || {
+        let needs_post_boot = tokio::task::spawn_blocking(move || {
             provision_from_reader(
                 reader,
                 format,
@@ -327,6 +344,7 @@ impl ProvisionJobManager {
         .map_err(|e| DaemonError::join("provision join", e))??;
 
         let rollback_cfg = cfg.clone();
+        let live_cfg = cfg.clone();
         if let Err(err) = self
             .config_store
             .add_container(container_id.to_owned(), cfg, params.set_default)
@@ -345,7 +363,24 @@ impl ProvisionJobManager {
             return Err(err);
         }
 
-        if params.auto_start {
+        if needs_post_boot {
+            self.tracker
+                .update(
+                    job_id,
+                    "configuring_system",
+                    bytes_total.unwrap_or(0),
+                    bytes_total,
+                    Some("configuring defaultUser, sudo, and openssh-server".to_owned()),
+                )
+                .await;
+            post_provision::run_first_boot_setup(
+                &self.manager,
+                container_id,
+                &live_cfg,
+                params.auto_start,
+            )
+            .await;
+        } else if params.auto_start {
             let _ = self.manager.start_container(Some(container_id)).await;
         }
         Ok(())

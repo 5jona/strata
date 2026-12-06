@@ -1,12 +1,17 @@
 //! Live Linux/Android kernel container capability probing for `daemon.capabilities`.
 
 use std::collections::BTreeSet;
+use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
 use flate2::read::GzDecoder;
 use strata_protocol::rpc::KernelCapabilitiesResult;
+
+const SYS_OPEN_TREE: libc::c_long = 428;
+const SYS_MOVE_MOUNT: libc::c_long = 429;
+const SYS_MOUNT_SETATTR: libc::c_long = 442;
 
 /// Probes the running host kernel for container-relevant namespaces, filesystems, and syscalls.
 #[must_use]
@@ -42,9 +47,19 @@ pub fn probe_kernel_capabilities() -> KernelCapabilitiesResult {
     let io_uring = kcfg.contains("CONFIG_IO_URING") || probe_io_uring_syscall();
     let kvm = kcfg.contains("CONFIG_KVM") || Path::new("/dev/kvm").exists();
     let devtmpfs = kcfg.contains("CONFIG_DEVTMPFS") || filesystems.contains("devtmpfs");
+    let idmapped_mounts = user_ns && probe_idmapped_mount_syscalls();
+    let tmpfs_xattr = kcfg.contains("CONFIG_TMPFS_XATTR") || probe_tmpfs_xattr();
+    let posix_mqueue = kcfg.contains("CONFIG_POSIX_MQUEUE")
+        || filesystems.contains("mqueue")
+        || Path::new("/proc/sys/fs/mqueue").exists();
 
-    let (systemd_ready, docker_ready) =
-        compute_readiness(pid_ns, ipc_ns, net_ns, overlay_fs, cgroup_v2);
+    let kallsyms = fs::read_to_string("/proc/kallsyms").ok();
+    let modules = fs::read_to_string("/proc/modules").ok();
+    let container_exemption_present =
+        detect_container_exemption(kallsyms.as_deref(), modules.as_deref());
+
+    let systemd_ready = pid_ns && user_ns && cgroup_v2;
+    let (_, docker_ready) = compute_readiness(pid_ns, ipc_ns, net_ns, overlay_fs, cgroup_v2);
 
     KernelCapabilitiesResult {
         kernel_release,
@@ -61,6 +76,10 @@ pub fn probe_kernel_capabilities() -> KernelCapabilitiesResult {
         io_uring,
         kvm,
         devtmpfs,
+        idmapped_mounts,
+        tmpfs_xattr,
+        posix_mqueue,
+        container_exemption_present,
         systemd_ready,
         docker_ready,
     }
@@ -78,6 +97,26 @@ pub fn compute_readiness(
     let systemd_ready = pid_ns && cgroup_v2;
     let docker_ready = pid_ns && ipc_ns && net_ns && overlay_fs && cgroup_v2;
     (systemd_ready, docker_ready)
+}
+
+/// Determines whether container-scoped OEM security hook exemption is active or unnecessary.
+#[must_use]
+pub fn detect_container_exemption(kallsyms: Option<&str>, modules: Option<&str>) -> bool {
+    if let Some(syms) = kallsyms
+        && syms.contains("strata_is_container_task")
+    {
+        return true;
+    }
+    if let Some(mods) = modules {
+        let has_oem_guard = mods.lines().any(|line| {
+            let mod_name = line.split_whitespace().next().unwrap_or("");
+            mod_name.starts_with("oplus_secure_guard")
+                || mod_name.starts_with("secure_guard")
+                || mod_name.starts_with("rootguard")
+        });
+        return !has_oem_guard;
+    }
+    false
 }
 
 /// Parses filesystem names from `/proc/filesystems`.
@@ -152,56 +191,59 @@ fn probe_io_uring_syscall() -> bool {
     std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOSYS)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_proc_filesystems_cgroups_and_kernel_config() {
-        let fs_sample = "nodev\tsysfs\nnodev\ttmpfs\n\text4\nnodev\toverlay\nnodev\tcgroup2\n";
-        let fss = parse_proc_filesystems(fs_sample);
-        assert!(fss.contains("ext4"));
-        assert!(fss.contains("overlay"));
-        assert!(fss.contains("cgroup2"));
-        assert!(!fss.contains("devtmpfs"));
-
-        let cg_sample = "#subsys_name\thierarchy\tnum_cgroups\tenabled\ncpu\t0\t12\t1\npids\t0\t5\t0\nmemory\t0\t12\t1\n";
-        let cgs = parse_proc_cgroups(cg_sample);
-        assert!(cgs.contains("cpu"));
-        assert!(cgs.contains("memory"));
-        assert!(!cgs.contains("pids"));
-
-        let kcfg_sample =
-            "# CONFIG_PID_NS is not set\nCONFIG_NET_NS=y\nCONFIG_OVERLAY_FS=y\nCONFIG_ZRAM=m\n";
-        let kcfg = parse_kernel_config_text(kcfg_sample);
-        assert!(!kcfg.contains("CONFIG_PID_NS"));
-        assert!(kcfg.contains("CONFIG_NET_NS"));
-        assert!(kcfg.contains("CONFIG_OVERLAY_FS"));
-        assert!(kcfg.contains("CONFIG_ZRAM"));
-    }
-
-    #[test]
-    fn computes_systemd_and_docker_readiness() {
-        // Stock Android 16 GKI 6.12 profile
-        assert_eq!(
-            compute_readiness(false, false, true, true, true),
-            (false, false)
-        );
-        // DIY GKI with PID_NS only
-        assert_eq!(
-            compute_readiness(true, false, true, true, true),
-            (true, false)
-        );
-        // DIY GKI with PID_NS + IPC_NS
-        assert_eq!(
-            compute_readiness(true, true, true, true, true),
-            (true, true)
-        );
-    }
-
-    #[test]
-    fn live_probe_succeeds_without_panicking() {
-        let caps = probe_kernel_capabilities();
-        assert!(!caps.kernel_release.is_empty());
-    }
+fn probe_idmapped_mount_syscalls() -> bool {
+    let Ok(empty) = CString::new("") else {
+        return false;
+    };
+    let check_not_enosys = |rc: libc::c_long| -> bool {
+        rc >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOSYS)
+    };
+    // SAFETY: Invalid negative fds and empty flags test syscall presence without modifying mounts.
+    let open_tree_ok =
+        check_not_enosys(unsafe { libc::syscall(SYS_OPEN_TREE, -1_i32, empty.as_ptr(), 0_u32) });
+    // SAFETY: Invalid negative fd with zero size probes `mount_setattr` syscall availability.
+    let setattr_ok = check_not_enosys(unsafe {
+        libc::syscall(
+            SYS_MOUNT_SETATTR,
+            -1_i32,
+            empty.as_ptr(),
+            0_u32,
+            std::ptr::null::<libc::c_void>(),
+            0_usize,
+        )
+    });
+    // SAFETY: Invalid negative fd probes `move_mount` syscall availability.
+    let move_mount_ok = check_not_enosys(unsafe {
+        libc::syscall(
+            SYS_MOVE_MOUNT,
+            -1_i32,
+            empty.as_ptr(),
+            -1_i32,
+            empty.as_ptr(),
+            0_u32,
+        )
+    });
+    open_tree_ok && setattr_ok && move_mount_ok
 }
+
+fn probe_tmpfs_xattr() -> bool {
+    let Ok(path) = CString::new("/dev/shm") else {
+        return false;
+    };
+    let Ok(attr) = CString::new("security.capability") else {
+        return false;
+    };
+    // SAFETY: `path` and `attr` are valid NUL-terminated strings; size 0 queries attribute existence.
+    let rc = unsafe { libc::getxattr(path.as_ptr(), attr.as_ptr(), std::ptr::null_mut(), 0) };
+    if rc >= 0 {
+        return true;
+    }
+    matches!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ENODATA | libc::ERANGE)
+    )
+}
+
+#[cfg(test)]
+#[path = "kernel_caps/tests.rs"]
+mod tests;

@@ -4,9 +4,9 @@ import {
   COMMON_DEBUG_CHAR_DEVS,
   getCustomCharDevs,
   getCustomMounts,
-  hasL5DiagMounts,
+  hasKernelDiagMounts,
   toggleCharDev,
-  toggleL5DiagMounts,
+  toggleKernelDiagMounts,
 } from '../shared/passthrough.ts';
 import type { BindMount } from '../types.ts';
 
@@ -23,7 +23,7 @@ export interface DebugPassthroughCardProps {
   onSave?: () => void;
 }
 
-/** Card controlling opt-in host runtime virtual FS passthrough, L5 read-only mounts, and char devices. */
+/** Card controlling opt-in host runtime virtual FS passthrough, kernel diagnostic read-only mounts, and char devices. */
 export function DebugPassthroughCard({
   hostRuntime,
   onHostRuntimeChange,
@@ -35,7 +35,7 @@ export function DebugPassthroughCard({
   hasUnsavedChanges = false,
   onSave,
 }: DebugPassthroughCardProps) {
-  const l5Enabled = hasL5DiagMounts(extraMounts);
+  const kernelDiagEnabled = hasKernelDiagMounts(extraMounts);
   const customCharDevs = getCustomCharDevs(extraCharDevs);
   const customMounts = getCustomMounts(extraMounts);
 
@@ -67,7 +67,7 @@ export function DebugPassthroughCard({
         }
       />
 
-      <div className="pochita-divider" />
+      <div className="gk-divider" />
 
       <SettingRow
         variant="plain"
@@ -75,17 +75,17 @@ export function DebugPassthroughCard({
         description="只读挂载 pstore、tracing 与 bpf 内核调试接口（/sys/fs/pstore、/sys/kernel/tracing、/sys/fs/bpf）"
         control={
           <Switch
-            checked={l5Enabled}
+            checked={kernelDiagEnabled}
             disabled={disabled}
             onCheckedChange={(checked) =>
-              onExtraMountsChange(toggleL5DiagMounts(extraMounts, checked))
+              onExtraMountsChange(toggleKernelDiagMounts(extraMounts, checked))
             }
             aria-label="内核深度诊断只读挂载"
           />
         }
       />
 
-      <div className="pochita-divider" />
+      <div className="gk-divider" />
 
       <div className="flex flex-col gap-1.5">
         <span className="text-[11px] font-medium text-[var(--text-secondary)]">
@@ -128,7 +128,7 @@ export function DebugPassthroughCard({
 
       {customMounts.length > 0 ? (
         <>
-          <div className="pochita-divider" />
+          <div className="gk-divider" />
           <div className="flex flex-col gap-1">
             <span className="text-[11px] font-medium text-[var(--text-secondary)]">
               额外挂载预览
@@ -155,7 +155,7 @@ export function DebugPassthroughCard({
 
       {hasUnsavedChanges && onSave ? (
         <>
-          <div className="pochita-divider" />
+          <div className="gk-divider" />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-[var(--warning)]">
               有未保存的配置修改

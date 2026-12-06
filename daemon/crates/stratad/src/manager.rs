@@ -1,5 +1,6 @@
 //! Multi-container lifecycle manager owning per-container serialization, supervision, and leases.
 
+mod host_exec;
 mod launch;
 pub(crate) mod leases;
 pub(crate) mod lifecycle_ops;
@@ -12,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 
+use strata_protocol::constants::{DEFAULT_UID_MAP_COUNT, DEFAULT_UID_MAP_START};
 use strata_protocol::rpc::StorageCleanupReport;
 use strata_protocol::{ContainerConfig, ContainerStatusSnapshot, StrataConfig};
 use strata_runtime::sync;
@@ -45,6 +47,12 @@ impl Drop for ProvisionReservation {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct InFlightProvision {
+    ssh_port: Option<u16>,
+    uid_range: (u32, u32),
+}
+
 /// Central multi-container orchestrator.
 #[derive(Debug)]
 pub(crate) struct ContainerManager {
@@ -54,7 +62,7 @@ pub(crate) struct ContainerManager {
     pub(crate) logs_dir: PathBuf,
     pub(crate) module_dir: Option<PathBuf>,
     slots: RwLock<HashMap<String, Arc<ContainerSlot>>>,
-    in_flight_provisions: StdMutex<HashMap<String, Option<u16>>>,
+    in_flight_provisions: StdMutex<HashMap<String, InFlightProvision>>,
     pub(crate) leases: LeaseRegistry,
     pub(crate) pty_registry: RwLock<Option<Arc<PtyRegistry>>>,
     pub(crate) service_supervisor: RwLock<Option<Arc<ServiceSupervisor>>>,
@@ -267,14 +275,16 @@ impl ContainerManager {
         )))
     }
 
-    /// Atomically reserves `(container_id, optional ssh_port)` across concurrent create/import/clone calls.
+    /// Atomically reserves `(container_id, optional ssh_port, uid_map_start)` across concurrent jobs.
     pub(crate) fn reserve_provision(
         self: &Arc<Self>,
         container_id: &str,
         snapshot: &StrataConfig,
         requested_port: Option<u16>,
         reserve_ssh_port: bool,
-    ) -> DaemonResult<(u16, ProvisionReservation)> {
+        requested_uid_start: Option<u32>,
+        uid_count: u32,
+    ) -> DaemonResult<(u16, u32, ProvisionReservation)> {
         let mut guard = self
             .in_flight_provisions
             .lock()
@@ -283,22 +293,45 @@ impl ContainerManager {
             return Err(DaemonError::ContainerAlreadyExists(container_id.to_owned()));
         }
         let port = if reserve_ssh_port {
-            let reserved: HashSet<u16> = guard.values().flatten().copied().collect();
+            let reserved: HashSet<u16> = guard.values().filter_map(|v| v.ssh_port).collect();
             let allocated = allocate_ssh_port(snapshot, &reserved, requested_port);
             if reserved.contains(&allocated) {
                 return Err(DaemonError::InvalidParams(format!(
                     "SSH port {allocated} is already reserved by an in-flight provisioning job"
                 )));
             }
-            guard.insert(container_id.to_owned(), Some(allocated));
-            allocated
+            Some(allocated)
         } else {
-            guard.insert(container_id.to_owned(), None);
-            0
+            None
         };
+        let span = uid_count.max(1);
+        let uid_start = match requested_uid_start {
+            Some(start) => {
+                let end = start.saturating_add(span);
+                let clashes = guard.values().any(|v| {
+                    let v_end = v.uid_range.0.saturating_add(v.uid_range.1);
+                    start < v_end && v.uid_range.0 < end
+                });
+                if clashes {
+                    return Err(DaemonError::InvalidParams(format!(
+                        "uidMapStart {start} overlaps an in-flight provisioning job"
+                    )));
+                }
+                start
+            }
+            None => next_uid_map_start_with_reserved(snapshot, guard.values(), span),
+        };
+        guard.insert(
+            container_id.to_owned(),
+            InFlightProvision {
+                ssh_port: port,
+                uid_range: (uid_start, span),
+            },
+        );
         drop(guard);
         Ok((
-            port,
+            port.unwrap_or(0),
+            uid_start,
             ProvisionReservation {
                 manager: Arc::clone(self),
                 container_id: container_id.to_owned(),
@@ -330,3 +363,31 @@ impl ContainerManager {
 
 /// Helper alias used by `supervisor` teardown return path.
 pub(crate) type StopOutcome = DaemonResult<StorageCleanupReport>;
+
+fn next_uid_map_start_with_reserved<'a>(
+    snapshot: &StrataConfig,
+    in_flight: impl Iterator<Item = &'a InFlightProvision> + Clone,
+    uid_count: u32,
+) -> u32 {
+    let mut candidate = DEFAULT_UID_MAP_START;
+    loop {
+        let Some(cand_end) = candidate.checked_add(uid_count) else {
+            return candidate;
+        };
+        let cfg_overlap = snapshot.containers.values().any(|c| {
+            let c_end = c.uid_map_start.saturating_add(c.uid_map_count);
+            candidate < c_end && c.uid_map_start < cand_end
+        });
+        let inflight_overlap = in_flight.clone().any(|v| {
+            let v_end = v.uid_range.0.saturating_add(v.uid_range.1);
+            candidate < v_end && v.uid_range.0 < cand_end
+        });
+        if !cfg_overlap && !inflight_overlap {
+            return candidate;
+        }
+        let Some(next) = candidate.checked_add(DEFAULT_UID_MAP_COUNT) else {
+            return candidate;
+        };
+        candidate = next;
+    }
+}

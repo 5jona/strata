@@ -11,5 +11,9 @@
   "hostRuntime": false,
   "bindDataLocalTmp": true,
   "extraCharDevs": ["uinput"],
-  "extraMounts": []
+  "extraMounts": [],
+  "initMode": "systemd",
+  "defaultUser": "ubuntu",
+  "uidMapStart": 200000,
+  "uidMapCount": 65536
 }

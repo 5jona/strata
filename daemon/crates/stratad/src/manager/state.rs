@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use strata_protocol::{ContainerPhase, RestartBackoff};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, RwLock, watch};
 
 /// Per-container live state tracked inside `stratad`.
 #[derive(Debug)]
@@ -17,6 +17,8 @@ pub(crate) struct ContainerLiveState {
     pub(crate) last_error: Option<String>,
     pub(crate) desired_running: bool,
     pub(crate) generation: u64,
+    pub(crate) host_exec_stop: Option<watch::Sender<bool>>,
+    pub(crate) netstack_stop: Option<watch::Sender<bool>>,
 }
 
 impl Default for ContainerLiveState {
@@ -31,11 +33,25 @@ impl Default for ContainerLiveState {
             last_error: None,
             desired_running: false,
             generation: 0,
+            host_exec_stop: None,
+            netstack_stop: None,
         }
     }
 }
 
 impl ContainerLiveState {
+    pub(crate) fn stop_host_exec(&mut self) {
+        if let Some(tx) = self.host_exec_stop.take() {
+            let _ = tx.send(true);
+        }
+    }
+
+    pub(crate) fn stop_netstack(&mut self) {
+        if let Some(tx) = self.netstack_stop.take() {
+            let _ = tx.send(true);
+        }
+    }
+
     pub(crate) fn prepare_start(&mut self, is_restart: bool) -> ContainerPhase {
         let prev = self.phase;
         self.phase = ContainerPhase::Starting;

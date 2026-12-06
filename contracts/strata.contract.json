@@ -13,9 +13,13 @@
         "DEFAULT_CONTAINER_ID": { "value": "main", "type": "string", "doc": "Default primary container name." },
         "SIDEVEIL_PLUGIN_ID": { "value": "strata.manager", "type": "string", "doc": "SideVeil uds-native plugin identifier." },
         "CONFIG_SCHEMA_VERSION": { "value": 1, "type": "u32", "doc": "Configuration schema version." },
-        "DEFAULT_SSH_LISTEN_ADDR": { "value": "0.0.0.0", "type": "string", "doc": "Default Dropbear SSH listen address." },
-        "DEFAULT_SSH_PORT": { "value": 2222, "type": "u16", "doc": "Default Dropbear SSH listen port." },
-        "DEFAULT_SSH_KEEPALIVE_SECS": { "value": 60, "type": "u16", "doc": "Default Dropbear keepalive interval in seconds." },
+        "DEFAULT_SSH_LISTEN_ADDR": { "value": "0.0.0.0", "type": "string", "doc": "Default SSH listen address." },
+        "DEFAULT_SSH_PORT": { "value": 2222, "type": "u16", "doc": "Default SSH listen port." },
+        "DEFAULT_SSH_KEEPALIVE_SECS": { "value": 60, "type": "u16", "doc": "Default SSH keepalive interval in seconds." },
+        "DEFAULT_CONTAINER_USER": { "value": "ubuntu", "type": "string", "doc": "Default non-root login user inside Strata containers." },
+        "FALLBACK_CONTAINER_USER": { "value": "root", "type": "string", "doc": "Fallback container user when defaultUser is absent." },
+        "DEFAULT_UID_MAP_START": { "value": 200000, "type": "u32", "doc": "Default starting host UID/GID for first container USER_NS mapping." },
+        "DEFAULT_UID_MAP_COUNT": { "value": 65536, "type": "u32", "doc": "Default subordinate UID/GID count mapped into each container USER_NS." },
         "DEFAULT_OOM_SCORE_ADJ": { "value": -300, "type": "i32", "doc": "Default container init oom_score_adj." },
         "DEFAULT_LOG_MAX_BYTES": { "value": 262144, "type": "u64", "doc": "Maximum log file size before rotation (256 KiB)." },
         "DEFAULT_EXTRA_CHAR_DEV": { "value": "uinput", "type": "string", "doc": "Default character device exposed to primary container." },
@@ -25,8 +29,7 @@
         "DEFAULT_DISTRO_MIRROR_TUNA": { "value": "https://mirrors.tuna.tsinghua.edu.cn/lxc-images", "type": "string", "doc": "Primary China-accessible Simplestreams ARM64 rootfs mirror." },
         "DEFAULT_DISTRO_MIRROR_OFFICIAL": { "value": "https://images.linuxcontainers.org", "type": "string", "doc": "Official LinuxContainers Simplestreams fallback mirror." },
         "CONTAINER_LAYOUT_SCHEMA_VERSION": { "value": 2, "type": "u32", "doc": "Canonical in-container directory and env layout schema version." },
-        "DEFAULT_CONTAINER_PATH": { "value": "/root/.local/share/mise/shims:/root/.local/bin:/root/.cargo/bin:/opt/strata/mise/shims:/opt/strata/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "type": "string", "doc": "Unified container PATH prioritizing user-installed runtimes with legacy /opt/strata fallback." },
-        "DEFAULT_CONTAINER_WORKDIR": { "value": "/workspace", "type": "string", "doc": "Canonical default working directory inside Strata containers." }
+        "DEFAULT_CONTAINER_PATH": { "value": "/opt/strata/mise/shims:/opt/strata/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "type": "string", "doc": "Unified baseline container PATH with /opt/strata and standard system directories." }
       }
     },
     "paths": {
@@ -43,10 +46,11 @@
         "DEFAULT_WEB_TOKEN_PATH": { "value": "/data/adb/strata/run/web.token", "type": "string" },
         "DEFAULT_CONTAINERS_ROOT": { "value": "/data/local/strata/containers", "type": "string" },
         "DEFAULT_BACKUP_DIR": { "value": "/data/local/strata/backups", "type": "string" },
+        "DEFAULT_BRIDGE_DIR": { "value": "/data/adb/strata/run/bridge", "type": "string" },
         "CONTAINER_RUN_DIR": { "value": "/run/strata", "type": "string" },
+        "CONTAINER_BRIDGE_DIR": { "value": "/run/strata/bridge", "type": "string" },
+        "CONTAINER_HOST_EXEC_SOCK": { "value": "/run/strata/bridge/host-exec.sock", "type": "string" },
         "CONTAINER_HOST_ENV_PATH": { "value": "/run/strata/host.env", "type": "string" },
-        "CONTAINER_DROPBEAR_PID_PATH": { "value": "/run/strata/dropbear.pid", "type": "string" },
-        "CONTAINER_WORKSPACE_DIR": { "value": "/workspace", "type": "string" },
         "CONTAINER_OPT_ROOT": { "value": "/opt/strata", "type": "string" },
         "CONTAINER_OPT_BIN_DIR": { "value": "/opt/strata/bin", "type": "string" },
         "CONTAINER_MISE_DATA_DIR": { "value": "/opt/strata/mise", "type": "string" },
@@ -67,10 +71,10 @@
         "CGROUP_V2_NAMESPACE": { "value": "strata", "type": "string" }
       }
     },
-    "l5DiagPaths": {
-      "doc": "Canonical read-only L5 kernel diagnostic bind mount paths.",
-      "rustMod": "l5_diag_paths",
-      "tsName": "L5_DIAG_PATHS",
+    "kernelDiagPaths": {
+      "doc": "Canonical read-only kernel diagnostic bind mount paths.",
+      "rustMod": "kernel_diag_paths",
+      "tsName": "KERNEL_DIAG_PATHS",
       "items": {
         "PSTORE": { "value": "/sys/fs/pstore", "type": "string" },
         "TRACING": { "value": "/sys/kernel/tracing", "type": "string" },
@@ -102,6 +106,14 @@
     }
   },
   "enums": {
+    "InitMode": {
+      "doc": "Container PID 1 initialization mode.",
+      "renameAll": "snake_case",
+      "variants": [
+        { "name": "Systemd", "doc": "Full systemd PID 1 init inside isolated PID_NS, USER_NS, and CGROUP_NS." },
+        { "name": "Lightweight", "doc": "Lightweight signal-aware reaper/init for minimal rootfs images." }
+      ]
+    },
     "ServiceRestartPolicy": {
       "doc": "Automatic restart policy for a managed container background service.",
       "renameAll": "kebab-case",
@@ -196,7 +208,6 @@
         { "name": "Mise" },
         { "name": "Apt" },
         { "name": "Uv" },
-        { "name": "Bundle" },
         { "name": "System" },
         { "name": "Apk" },
         { "name": "Pacman" },
@@ -211,7 +222,7 @@
         { "name": "CoreBridge" },
         { "name": "MiseRuntimes" },
         { "name": "CliDev" },
-        { "name": "DebugL3L5" },
+        { "name": "Diagnostics" },
         { "name": "PythonUv" },
         { "name": "Shell" },
         { "name": "Discovered" }
@@ -231,7 +242,7 @@
       "renameAll": "snake_case",
       "variants": [
         { "name": "Global" },
-        { "name": "Workspace" }
+        { "name": "Home" }
       ]
     },
     "ToolMirrorPreset": {
@@ -250,15 +261,6 @@
         { "name": "Ok" },
         { "name": "Warn" },
         { "name": "Error" }
-      ]
-    },
-    "ToolsBootstrapProfile": {
-      "doc": "Bootstrap preset profile for container toolchain initialization.",
-      "renameAll": "snake_case",
-      "variants": [
-        { "name": "Minimal" },
-        { "name": "Dev" },
-        { "name": "Debug" }
       ]
     }
   },
@@ -284,7 +286,7 @@
       ]
     },
     "SshConfig": {
-      "doc": "Dropbear SSH listener settings for a container.",
+      "doc": "SSH listener settings for a container.",
       "renameAll": "camelCase",
       "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
       "fields": [
@@ -342,6 +344,10 @@
         { "name": "fsck_on_mount", "type": "bool", "default": true },
         { "name": "noatime", "type": "bool", "default": true },
         { "name": "init_command", "type": { "list": "string" }, "default": [] },
+        { "name": "init_mode", "type": { "ref": "InitMode" }, "default": {} },
+        { "name": "default_user", "type": "string", "default": "ubuntu" },
+        { "name": "uid_map_start", "type": "u32", "default": 200000 },
+        { "name": "uid_map_count", "type": "u32", "default": 65536 },
         { "name": "services", "type": { "list": { "ref": "ContainerServiceSpec" } }, "default": [] }
       ]
     },
@@ -374,7 +380,11 @@
         { "name": "host_runtime", "type": "bool", "optional": true },
         { "name": "noatime", "type": "bool", "optional": true, "skipSerializingIfNone": true },
         { "name": "extra_char_devs", "type": { "list": "string" }, "optional": true },
-        { "name": "extra_mounts", "type": { "list": { "ref": "BindMount" } }, "optional": true }
+        { "name": "extra_mounts", "type": { "list": { "ref": "BindMount" } }, "optional": true },
+        { "name": "init_mode", "type": { "ref": "InitMode" }, "optional": true, "skipSerializingIfNone": true },
+        { "name": "default_user", "type": "string", "optional": true, "skipSerializingIfNone": true },
+        { "name": "uid_map_start", "type": "u32", "optional": true, "skipSerializingIfNone": true },
+        { "name": "uid_map_count", "type": "u32", "optional": true, "skipSerializingIfNone": true }
       ]
     },
     "ContainerSetDefaultParams": {
@@ -409,7 +419,8 @@
       "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
       "fields": [
         { "name": "container", "type": "string", "optional": true },
-        { "name": "debug", "type": "bool", "default": false }
+        { "name": "debug", "type": "bool", "default": false },
+        { "name": "user", "type": "string", "optional": true, "skipSerializingIfNone": true }
       ]
     },
     "AttachLease": {
@@ -429,7 +440,11 @@
         { "name": "host_runtime", "type": "bool" },
         { "name": "bind_data_local_tmp", "type": "bool" },
         { "name": "extra_char_devs", "type": { "list": "string" } },
-        { "name": "extra_mounts", "type": { "list": { "ref": "BindMount" } } }
+        { "name": "extra_mounts", "type": { "list": { "ref": "BindMount" } } },
+        { "name": "init_mode", "type": { "ref": "InitMode" }, "default": {} },
+        { "name": "default_user", "type": "string", "default": "ubuntu" },
+        { "name": "uid_map_start", "type": "u32", "default": 200000 },
+        { "name": "uid_map_count", "type": "u32", "default": 65536 }
       ]
     },
     "SessionReleaseParams": {
@@ -485,6 +500,10 @@
         { "name": "primary_ipv4", "type": "string" },
         { "name": "host_bridge", "type": "bool" },
         { "name": "host_runtime", "type": "bool" },
+        { "name": "init_mode", "type": { "ref": "InitMode" }, "default": {} },
+        { "name": "default_user", "type": "string", "default": "ubuntu" },
+        { "name": "uid_map_start", "type": "u32", "default": 200000 },
+        { "name": "uid_map_count", "type": "u32", "default": 65536 },
         { "name": "uptime_ms", "type": "u64" },
         { "name": "restart_count", "type": "u32" },
         { "name": "active_leases", "type": "usize" },
@@ -677,6 +696,7 @@
         { "name": "container", "type": "string", "optional": true },
         { "name": "command", "type": { "list": "string" } },
         { "name": "cwd", "type": "string", "optional": true },
+        { "name": "user", "type": "string", "optional": true, "skipSerializingIfNone": true },
         { "name": "timeout_secs", "type": "u64", "optional": true }
       ]
     },
@@ -810,6 +830,10 @@
         { "name": "io_uring", "type": "bool" },
         { "name": "kvm", "type": "bool" },
         { "name": "devtmpfs", "type": "bool" },
+        { "name": "idmapped_mounts", "type": "bool", "default": false },
+        { "name": "tmpfs_xattr", "type": "bool", "default": false },
+        { "name": "posix_mqueue", "type": "bool", "default": false },
+        { "name": "container_exemption_present", "type": "bool", "default": false },
         { "name": "systemd_ready", "type": "bool" },
         { "name": "docker_ready", "type": "bool" }
       ]
@@ -927,9 +951,13 @@
         { "name": "set_default", "type": "bool", "default": false },
         { "name": "host_bridge", "type": "bool", "default": true },
         { "name": "extra_char_devs", "type": { "list": "string" }, "optional": true, "skipSerializingIfNone": true },
-        { "name": "l5_diagnostic_mounts", "type": "bool", "default": false },
+        { "name": "kernel_diagnostic_mounts", "type": "bool", "default": false },
         { "name": "sync_android_dns", "type": "bool", "default": true },
-        { "name": "noatime", "type": "bool", "default": true }
+        { "name": "noatime", "type": "bool", "default": true },
+        { "name": "init_mode", "type": { "ref": "InitMode" }, "optional": true, "skipSerializingIfNone": true },
+        { "name": "default_user", "type": "string", "optional": true, "skipSerializingIfNone": true },
+        { "name": "uid_map_start", "type": "u32", "optional": true, "skipSerializingIfNone": true },
+        { "name": "uid_map_count", "type": "u32", "optional": true, "skipSerializingIfNone": true }
       ]
     },
     "ContainerJobStartResult": {
@@ -1165,7 +1193,7 @@
         { "name": "container", "type": "string" },
         { "name": "layout_schema_version", "type": "u32", "optional": true, "skipSerializingIfNone": true },
         { "name": "layout_compliant", "type": "bool" },
-        { "name": "workspace_dir", "type": "string" },
+        { "name": "home_dir", "type": "string" },
         { "name": "mise_config_path", "type": "string" },
         { "name": "mise_data_dir", "type": "string", "optional": true, "skipSerializingIfNone": true },
         { "name": "mise_config_paths", "type": { "list": "string" }, "default": [] },
@@ -1228,56 +1256,6 @@
         { "name": "outdated_warning", "type": "string", "optional": true, "skipSerializingIfNone": true }
       ]
     },
-    "ToolsCatalogParams": {
-      "doc": "Parameters for tools.catalog.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true },
-        { "name": "group", "type": { "ref": "ToolGroupKind" }, "optional": true },
-        { "name": "query", "type": "string", "optional": true }
-      ]
-    },
-    "ToolCatalogEntry": {
-      "doc": "Curated ARM64/GKI-safe tool entry available for installation.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "name", "type": "string" },
-        { "name": "summary", "type": "string" },
-        { "name": "manager", "type": { "ref": "ToolManagerKind" } },
-        { "name": "group", "type": { "ref": "ToolGroupKind" } },
-        { "name": "default_version", "type": "string" },
-        { "name": "backend_hint", "type": "string" },
-        { "name": "arm64_verified", "type": "bool" },
-        { "name": "estimated_mb", "type": "u32" },
-        { "name": "recommended", "type": "bool" },
-        { "name": "tags", "type": { "list": "string" } }
-      ]
-    },
-    "ToolBundleSpec": {
-      "doc": "Curated multi-tool installation preset bundle.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "name", "type": "string" },
-        { "name": "summary", "type": "string" },
-        { "name": "tools", "type": { "list": "string" } }
-      ]
-    },
-    "ToolsCatalogResult": {
-      "doc": "Result returned by tools.catalog.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string" },
-        { "name": "registry_available", "type": "bool", "default": false },
-        { "name": "entries", "type": { "list": { "ref": "ToolCatalogEntry" } } },
-        { "name": "bundles", "type": { "list": { "ref": "ToolBundleSpec" } } }
-      ]
-    },
     "ToolsConfigGetParams": {
       "doc": "Parameters for tools.configGet.",
       "renameAll": "camelCase",
@@ -1335,16 +1313,6 @@
         { "name": "minimum_release_age", "type": "string", "optional": true },
         { "name": "github_token", "type": "string", "optional": true },
         { "name": "mise_config_toml", "type": "string", "optional": true }
-      ]
-    },
-    "ToolsBootstrapParams": {
-      "doc": "Parameters for tools.bootstrap.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true },
-        { "name": "profile", "type": { "ref": "ToolsBootstrapProfile" }, "optional": true },
-        { "name": "mirror_preset", "type": { "ref": "ToolMirrorPreset" }, "optional": true }
       ]
     },
     "ToolsInstallParams": {
@@ -1543,10 +1511,8 @@
     "EVENTS_SUBSCRIBE": { "method": "events.subscribe", "params": null, "result": { "ref": "EventsSubscribeResult" } },
     "TOOLS_STATUS": { "method": "tools.status", "params": { "ref": "ToolsStatusParams" }, "result": { "ref": "ToolsStatusResult" } },
     "TOOLS_LIST": { "method": "tools.list", "params": { "ref": "ToolsListParams" }, "result": { "ref": "ToolsListResult" } },
-    "TOOLS_CATALOG": { "method": "tools.catalog", "params": { "ref": "ToolsCatalogParams" }, "result": { "ref": "ToolsCatalogResult" } },
     "TOOLS_CONFIG_GET": { "method": "tools.configGet", "params": { "ref": "ToolsConfigGetParams" }, "result": { "ref": "ToolsConfigResult" } },
     "TOOLS_CONFIG_SET": { "method": "tools.configSet", "params": { "ref": "ToolsConfigSetParams" }, "result": { "ref": "ToolsConfigResult" } },
-    "TOOLS_BOOTSTRAP": { "method": "tools.bootstrap", "params": { "ref": "ToolsBootstrapParams" }, "result": { "ref": "TaskRunResult" } },
     "TOOLS_INSTALL": { "method": "tools.install", "params": { "ref": "ToolsInstallParams" }, "result": { "ref": "TaskRunResult" } },
     "TOOLS_UNINSTALL": { "method": "tools.uninstall", "params": { "ref": "ToolsUninstallParams" }, "result": { "ref": "TaskRunResult" } },
     "TOOLS_UPGRADE": { "method": "tools.upgrade", "params": { "ref": "ToolsUpgradeParams" }, "result": { "ref": "TaskRunResult" } },
@@ -1574,144 +1540,8 @@
     },
     {
       "target": "rust",
-      "path": "../daemon/crates/strata-protocol/src/generated/config.rs",
-      "include": {
-        "enums": ["CapProfile", "SessionMode", "ServiceRestartPolicy", "ServiceStatus"],
-        "structs": [
-          "WebConsoleConfig",
-          "SideVeilBridgeConfig",
-          "SshConfig",
-          "ContainerServiceSpec",
-          "ContainerServiceRuntime",
-          "ServiceUpsertParams",
-          "ServiceSelectorParams",
-          "ServiceLogsParams",
-          "ServiceLogsResult",
-          "ServiceDeleteResult",
-          "ServiceStateChangedPayload",
-          "BindMount",
-          "ContainerConfig",
-          "StrataConfig",
-          "ContainerConfigPatchParams",
-          "ContainerConfigResult",
-          "SessionAcquireParams",
-          "AttachLease",
-          "SessionReleaseParams",
-          "SessionReleaseResult"
-        ]
-      }
-    },
-    {
-      "target": "rust",
-      "path": "../daemon/crates/strata-protocol/src/generated/state.rs",
-      "include": {
-        "enums": ["ContainerPhase"],
-        "structs": [
-          "ContainerDiskStats",
-          "ContainerStatusSnapshot",
-          "DaemonSummarySnapshot",
-          "ContainerStateChangedPayload",
-          "StorageCleanupReport",
-          "SyncDnsResult",
-          "CompactResult",
-          "FsckResult",
-          "BackupParams",
-          "BackupResult",
-          "BackupStartResult",
-          "MaintenanceDonePayload",
-          "ContainerDeleteParams",
-          "ContainerDeleteResult"
-        ]
-      }
-    },
-    {
-      "target": "rust",
-      "path": "../daemon/crates/strata-protocol/src/generated/rpc.rs",
-      "include": {
-        "enums": [
-          "TaskStream",
-          "DistroMirror",
-          "ContainerJobKind",
-          "ContainerJobState",
-          "ToolManagerKind",
-          "ToolGroupKind",
-          "ToolInstallSource",
-          "ToolUseScope",
-          "ToolMirrorPreset",
-          "ToolDiagnosticStatus",
-          "ToolsBootstrapProfile"
-        ],
-        "structs": [
-          "ContainerSelectorParams",
-          "ContainerSetDefaultParams",
-          "ContainerSetDefaultResult",
-          "PingResult",
-          "DaemonHealthResult",
-          "KernelCapabilitiesResult",
-          "DaemonLogsParams",
-          "DaemonLogsResult",
-          "WebStatusResult",
-          "WebConfigureParams",
-          "WebRotateTokenResult",
-          "DistroCatalogParams",
-          "DistroEntry",
-          "DistroCatalogResult",
-          "ContainerCreateParams",
-          "ContainerJobStartResult",
-          "ContainerJobProgressPayload",
-          "ContainerJobSelectorParams",
-          "ContainerJobCancelResult",
-          "ContainerResizeParams",
-          "ContainerResizeResult",
-          "ContainerCloneParams",
-          "ContainerCloneResult",
-          "ContainerLogsParams",
-          "ContainerLogsResult",
-          "SshKeyAddParams",
-          "SshKeysResult",
-          "SshKeyRemoveParams",
-          "SshKeyRemoveResult",
-          "TaskRunParams",
-          "TaskRunResult",
-          "TaskCancelParams",
-          "TaskCancelResult",
-          "TaskLogsParams",
-          "TaskSummary",
-          "TaskOutputPayload",
-          "TaskLogsResult",
-          "TaskExitPayload",
-          "HudSetParams",
-          "HudStateResult",
-          "EventsSubscribeResult",
-          "ToolsStatusParams",
-          "ToolManagerHealth",
-          "ToolsStatusResult",
-          "ToolsListParams",
-          "InstalledToolItem",
-          "ToolsListResult",
-          "ToolsCatalogParams",
-          "ToolCatalogEntry",
-          "ToolBundleSpec",
-          "ToolsCatalogResult",
-          "ToolsConfigGetParams",
-          "ToolsConfigResult",
-          "ToolsConfigSetParams",
-          "ToolsBootstrapParams",
-          "ToolsInstallParams",
-          "ToolsUninstallParams",
-          "ToolsUpgradeParams",
-          "ToolsVersionsParams",
-          "ToolVersionOption",
-          "ToolsVersionsResult",
-          "ToolsUseParams",
-          "ToolsDoctorParams",
-          "ToolDiagnosticItem",
-          "ToolsDoctorResult",
-          "ToolsCacheCleanParams",
-          "ToolsCacheCleanResult",
-          "ToolsStateChangedPayload"
-        ]
-      }
+      "path": "../daemon/crates/strata-protocol/src/generated/types.rs",
+      "include": { "enums": true, "structs": true }
     },
     {
       "target": "ts",
@@ -1722,7 +1552,7 @@
       "target": "ts",
       "path": "../webui/src/generated/configTypes.ts",
       "include": {
-        "enums": ["CapProfile", "SessionMode", "ServiceRestartPolicy", "ServiceStatus"],
+        "enums": ["InitMode", "CapProfile", "SessionMode", "ServiceRestartPolicy", "ServiceStatus"],
         "structs": [
           "WebConsoleConfig",
           "SideVeilBridgeConfig",
@@ -1750,6 +1580,9 @@
     {
       "target": "ts",
       "path": "../webui/src/generated/runtimeTypes.ts",
+      "imports": [
+        "import type { InitMode } from './configTypes.ts';"
+      ],
       "include": {
         "enums": [
           "ContainerPhase",
@@ -1762,8 +1595,7 @@
           "ToolInstallSource",
           "ToolUseScope",
           "ToolMirrorPreset",
-          "ToolDiagnosticStatus",
-          "ToolsBootstrapProfile"
+          "ToolDiagnosticStatus"
         ],
         "structs": [
           "ContainerDiskStats",
@@ -1827,14 +1659,9 @@
           "ToolsListParams",
           "InstalledToolItem",
           "ToolsListResult",
-          "ToolsCatalogParams",
-          "ToolCatalogEntry",
-          "ToolBundleSpec",
-          "ToolsCatalogResult",
           "ToolsConfigGetParams",
           "ToolsConfigResult",
           "ToolsConfigSetParams",
-          "ToolsBootstrapParams",
           "ToolsInstallParams",
           "ToolsUninstallParams",
           "ToolsUpgradeParams",
@@ -1861,7 +1688,7 @@
       "eventMapName": "StrataEventPayloadMap",
       "imports": [
         "import type {\n  AttachLease,\n  ContainerConfigPatchParams,\n  ContainerConfigResult,\n  ContainerServiceRuntime,\n  ServiceDeleteResult,\n  ServiceLogsParams,\n  ServiceLogsResult,\n  ServiceSelectorParams,\n  ServiceStateChangedPayload,\n  ServiceUpsertParams,\n  SessionAcquireParams,\n  SessionReleaseParams,\n  SessionReleaseResult,\n  StrataConfig,\n} from './configTypes.ts';",
-        "import type {\n  BackupParams,\n  BackupResult,\n  BackupStartResult,\n  CompactResult,\n  ContainerCloneParams,\n  ContainerCloneResult,\n  ContainerCreateParams,\n  ContainerDeleteParams,\n  ContainerDeleteResult,\n  ContainerJobCancelResult,\n  ContainerJobProgressPayload,\n  ContainerJobSelectorParams,\n  ContainerJobStartResult,\n  ContainerLogsParams,\n  ContainerLogsResult,\n  ContainerResizeParams,\n  ContainerResizeResult,\n  ContainerSelectorParams,\n  ContainerSetDefaultParams,\n  ContainerSetDefaultResult,\n  ContainerStateChangedPayload,\n  ContainerStatusSnapshot,\n  DaemonHealthResult,\n  DaemonLogsParams,\n  DaemonLogsResult,\n  DaemonSummarySnapshot,\n  DistroCatalogParams,\n  DistroCatalogResult,\n  EventsSubscribeResult,\n  FsckResult,\n  HudSetParams,\n  HudStateResult,\n  KernelCapabilitiesResult,\n  MaintenanceDonePayload,\n  PingResult,\n  SshKeyAddParams,\n  SshKeyRemoveParams,\n  SshKeyRemoveResult,\n  SshKeysResult,\n  StorageCleanupReport,\n  SyncDnsResult,\n  TaskCancelParams,\n  TaskCancelResult,\n  TaskExitPayload,\n  TaskLogsParams,\n  TaskLogsResult,\n  TaskOutputPayload,\n  TaskRunParams,\n  TaskRunResult,\n  TaskSummary,\n  ToolsBootstrapParams,\n  ToolsCacheCleanParams,\n  ToolsCacheCleanResult,\n  ToolsCatalogParams,\n  ToolsCatalogResult,\n  ToolsConfigGetParams,\n  ToolsConfigResult,\n  ToolsConfigSetParams,\n  ToolsDoctorParams,\n  ToolsDoctorResult,\n  ToolsInstallParams,\n  ToolsListParams,\n  ToolsListResult,\n  ToolsStateChangedPayload,\n  ToolsStatusParams,\n  ToolsStatusResult,\n  ToolsUninstallParams,\n  ToolsUpgradeParams,\n  ToolsUseParams,\n  ToolsVersionsParams,\n  ToolsVersionsResult,\n  WebConfigureParams,\n  WebRotateTokenResult,\n  WebStatusResult,\n} from './runtimeTypes.ts';"
+        "import type {\n  BackupParams,\n  BackupResult,\n  BackupStartResult,\n  CompactResult,\n  ContainerCloneParams,\n  ContainerCloneResult,\n  ContainerCreateParams,\n  ContainerDeleteParams,\n  ContainerDeleteResult,\n  ContainerJobCancelResult,\n  ContainerJobProgressPayload,\n  ContainerJobSelectorParams,\n  ContainerJobStartResult,\n  ContainerLogsParams,\n  ContainerLogsResult,\n  ContainerResizeParams,\n  ContainerResizeResult,\n  ContainerSelectorParams,\n  ContainerSetDefaultParams,\n  ContainerSetDefaultResult,\n  ContainerStateChangedPayload,\n  ContainerStatusSnapshot,\n  DaemonHealthResult,\n  DaemonLogsParams,\n  DaemonLogsResult,\n  DaemonSummarySnapshot,\n  DistroCatalogParams,\n  DistroCatalogResult,\n  EventsSubscribeResult,\n  FsckResult,\n  HudSetParams,\n  HudStateResult,\n  KernelCapabilitiesResult,\n  MaintenanceDonePayload,\n  PingResult,\n  SshKeyAddParams,\n  SshKeyRemoveParams,\n  SshKeyRemoveResult,\n  SshKeysResult,\n  StorageCleanupReport,\n  SyncDnsResult,\n  TaskCancelParams,\n  TaskCancelResult,\n  TaskExitPayload,\n  TaskLogsParams,\n  TaskLogsResult,\n  TaskOutputPayload,\n  TaskRunParams,\n  TaskRunResult,\n  TaskSummary,\n  ToolsCacheCleanParams,\n  ToolsCacheCleanResult,\n  ToolsConfigGetParams,\n  ToolsConfigResult,\n  ToolsConfigSetParams,\n  ToolsDoctorParams,\n  ToolsDoctorResult,\n  ToolsInstallParams,\n  ToolsListParams,\n  ToolsListResult,\n  ToolsStateChangedPayload,\n  ToolsStatusParams,\n  ToolsStatusResult,\n  ToolsUninstallParams,\n  ToolsUpgradeParams,\n  ToolsUseParams,\n  ToolsVersionsParams,\n  ToolsVersionsResult,\n  WebConfigureParams,\n  WebRotateTokenResult,\n  WebStatusResult,\n} from './runtimeTypes.ts';"
       ],
       "include": { "rpcs": true, "events": true }
     },

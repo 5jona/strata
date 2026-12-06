@@ -7,6 +7,7 @@ mod dispatch;
 mod gesture;
 mod health;
 mod host;
+mod host_exec;
 mod logcat;
 mod observe;
 mod perfetto;
@@ -20,9 +21,27 @@ use serde_json::{Value, json};
 
 use cli::{CdpCmd, Cli, Command};
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() {
+fn main() {
     let parsed = Cli::parse();
+    if let Command::HostExec { socket, cmd } = parsed.cmd {
+        std::process::exit(host_exec::run(&socket, &cmd));
+    }
+
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => {
+            eprintln!("strata-debug: failed to initialize async runtime: {err}");
+            std::process::exit(1);
+        }
+    };
+    rt.block_on(async_main(parsed));
+}
+
+async fn async_main(parsed: Cli) {
     if matches!(parsed.cmd, Command::ServeRpc) {
         std::process::exit(rpc_loop::run_serve_rpc().await);
     }

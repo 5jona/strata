@@ -1,4 +1,4 @@
-//! L2a system health snapshot: foreground activity, windows, SurfaceFlinger, gfxinfo, and Strata daemon.
+//! System health snapshot: foreground activity, windows, SurfaceFlinger, gfxinfo, and Strata daemon.
 
 mod parsers;
 

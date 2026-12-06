@@ -1,4 +1,7 @@
-//! Minimal audited Linux/Android PTY, session/process-group, and CSPRNG wrappers.
+//! Minimal audited Linux/Android PTY, session/process-group, `SCM_RIGHTS` FD passing, and CSPRNG.
+
+#[path = "pty/scm.rs"]
+mod scm;
 
 use std::ffi::CString;
 use std::fs::File;
@@ -8,6 +11,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 use crate::error::{SysError, SysResult};
+
+pub use scm::{recv_fd, recv_fds, send_fd, send_fds};
 
 /// Linux universal `_IOR('T', 0x30, unsigned int)` ioctl for reading PTY slave index.
 /// Defined explicitly because `libc` omits `TIOCGPTN` on `aarch64-linux-android`.
@@ -124,6 +129,32 @@ pub fn create_new_session() -> SysResult<u32> {
     Ok(sid as u32)
 }
 
+/// Places the calling process into its own process group (`setpgid(0, 0)` so `pgid == pid`).
+pub fn set_own_process_group() -> SysResult<()> {
+    // SAFETY: `setpgid(0, 0)` has no pointer arguments and sets the caller's pgid to its own pid.
+    let rc = unsafe { libc::setpgid(0, 0) };
+    if rc < 0 {
+        return Err(SysError::last_os("setpgid(0, 0)"));
+    }
+    Ok(())
+}
+
+/// Changes the owner and group of an open file descriptor (`fchown(fd, uid, gid)`).
+pub fn fchown_fd(fd: RawFd, uid: u32, gid: u32) -> SysResult<()> {
+    if fd < 0 {
+        return Err(SysError::InvalidArgument {
+            op: "fchown",
+            detail: "fd must be non-negative".to_owned(),
+        });
+    }
+    // SAFETY: `fd >= 0` is checked above and `fchown(2)` safely handles invalid fds with EBADF.
+    let rc = unsafe { libc::fchown(fd, uid as libc::uid_t, gid as libc::gid_t) };
+    if rc < 0 {
+        return Err(SysError::last_os("fchown"));
+    }
+    Ok(())
+}
+
 /// Creates a new session and acquires `tty_fd` as the process's controlling terminal (`TIOCSCTTY`).
 pub fn setup_controlling_tty(tty_fd: RawFd) -> SysResult<()> {
     let _ = create_new_session()?;
@@ -219,5 +250,14 @@ mod tests {
     fn refuses_signaling_invalid_process_groups() {
         assert!(signal_process_group(0, libc::SIGTERM).is_err());
         assert!(signal_process_group(1, libc::SIGTERM).is_err());
+    }
+
+    #[test]
+    fn fchown_fd_rejects_negative_fd_and_chowns_open_pty_slave() {
+        assert!(fchown_fd(-1, 0, 0).is_err());
+        let pair = open_pty(80, 24).expect("open pty");
+        // SAFETY: `getuid`/`getgid` have no preconditions or pointer arguments.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        fchown_fd(pair.slave.as_raw_fd(), uid, gid).expect("fchown own pty slave");
     }
 }

@@ -3,8 +3,8 @@
 mod tools;
 
 pub(crate) use tools::{
-    print_tools_cache_clean, print_tools_catalog, print_tools_config, print_tools_doctor,
-    print_tools_list, print_tools_status,
+    print_tools_cache_clean, print_tools_config, print_tools_doctor, print_tools_list,
+    print_tools_status,
 };
 
 use strata_protocol::rpc::{
@@ -56,10 +56,14 @@ pub(crate) fn print_status(s: &ContainerStatusSnapshot) {
         s.active_leases
     );
     println!("hostname      : {}", s.hostname);
+    println!(
+        "runtime       : init={:?}, default_user={}, uid_map={}+{}",
+        s.init_mode, s.default_user, s.uid_map_start, s.uid_map_count
+    );
     if s.ssh_enabled {
         println!(
-            "ssh           : ssh -p {} root@{} (listen={}:{})",
-            s.ssh_port, s.primary_ipv4, s.ssh_listen_addr, s.ssh_port
+            "ssh           : ssh -p {} {}@{} (listen={}:{})",
+            s.ssh_port, s.default_user, s.primary_ipv4, s.ssh_listen_addr, s.ssh_port
         );
     }
     println!(
@@ -103,8 +107,8 @@ pub(crate) fn print_status(s: &ContainerStatusSnapshot) {
 /// Prints a compact table of all configured containers.
 pub(crate) fn print_list(items: &[ContainerStatusSnapshot]) {
     println!(
-        "{:<14} {:<10} {:<8} {:<10} {:<8} IMAGE",
-        "CONTAINER", "STATE", "NS_PID", "SSH_PORT", "MOUNTED"
+        "{:<12} {:<10} {:<8} {:<10} {:<10} {:<8} IMAGE",
+        "CONTAINER", "STATE", "NS_PID", "USER", "SSH_PORT", "MOUNTED"
     );
     for s in items {
         let name = if s.is_default {
@@ -114,10 +118,11 @@ pub(crate) fn print_list(items: &[ContainerStatusSnapshot]) {
         };
         let pid = s.ns_pid.map_or_else(|| "-".to_owned(), |p| p.to_string());
         println!(
-            "{:<14} {:<10} {:<8} {:<10} {:<8} {}",
+            "{:<12} {:<10} {:<8} {:<10} {:<10} {:<8} {}",
             name,
             phase_label(s.phase),
             pid,
+            s.default_user,
             s.ssh_port,
             if s.mounted { "yes" } else { "no" },
             s.image_path

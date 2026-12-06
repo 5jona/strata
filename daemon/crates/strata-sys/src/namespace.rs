@@ -1,4 +1,7 @@
-//! Linux namespace isolation (`unshare`, `setns`, `sethostname`, and `/proc/<pid>/ns/*` inspection).
+//! Linux namespace isolation (`unshare`, `setns`, `sethostname`, process fork/reaper, and `/proc/<pid>/ns/*`).
+
+#[path = "namespace/userns.rs"]
+mod userns;
 
 use std::fs::File;
 use std::io;
@@ -7,14 +10,39 @@ use std::path::Path;
 
 use crate::error::{SysError, SysResult};
 
+pub use userns::{
+    enter_user_namespace, fork_process, prctl_set_child_subreaper, prctl_set_pdeathsig,
+    prctl_set_pdeathsig_checked, set_process_identity, unshare_user_namespace, userns_write_maps,
+    waitpid_status,
+};
+
 const CLONE_NEWTIME: libc::c_int = 0x0000_0080;
 
-/// Unshares mount, UTS, cgroup, and (when supported by kernel) time namespaces.
-/// Never requires `CLONE_NEWPID`, `CLONE_NEWIPC`, or `CLONE_NEWUSER`.
-/// Returns `Ok(true)` if `CLONE_NEWTIME` succeeded, or `Ok(false)` if degraded without it.
-pub fn unshare_container_namespaces() -> SysResult<bool> {
-    let base = libc::CLONE_NEWNS | libc::CLONE_NEWUTS | libc::CLONE_NEWCGROUP;
-    // SAFETY: `unshare(2)` is safe to call in a single-threaded container setup process.
+/// Unshares container namespaces (`CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWPID |
+/// CLONE_NEWCGROUP`, plus optional `CLONE_NEWNET` and `CLONE_NEWTIME`).
+///
+/// Must be called **after** entering `container_user_ns` so every created namespace is owned by it.
+/// Returns `Ok(true)` if `CLONE_NEWTIME` succeeded, or `Ok(false)` when disabled/unsupported.
+pub fn unshare_container_namespaces(isolate_net: bool, use_time_ns: bool) -> SysResult<bool> {
+    let mut base = libc::CLONE_NEWNS
+        | libc::CLONE_NEWUTS
+        | libc::CLONE_NEWIPC
+        | libc::CLONE_NEWPID
+        | libc::CLONE_NEWCGROUP;
+    if isolate_net {
+        base |= libc::CLONE_NEWNET;
+    }
+
+    if !use_time_ns {
+        // SAFETY: `unshare(2)` is safe to call in a single-threaded container launcher process.
+        let rc = unsafe { libc::unshare(base) };
+        if rc == 0 {
+            return Ok(false);
+        }
+        return Err(SysError::last_os("unshare(container namespaces)"));
+    }
+
+    // SAFETY: `unshare(2)` is safe to call in a single-threaded container launcher process.
     let rc = unsafe { libc::unshare(base | CLONE_NEWTIME) };
     if rc == 0 {
         return Ok(true);
@@ -30,11 +58,11 @@ pub fn unshare_container_namespaces() -> SysResult<bool> {
         if retry_rc == 0 {
             return Ok(false);
         }
-        return Err(SysError::last_os("unshare(NEWNS|NEWUTS|NEWCGROUP)"));
+        return Err(SysError::last_os("unshare(container namespaces)"));
     }
 
     Err(SysError::Io {
-        op: "unshare(NEWNS|NEWUTS|NEWCGROUP|NEWTIME)",
+        op: "unshare(container namespaces + NEWTIME)",
         source: err,
     })
 }
@@ -56,9 +84,10 @@ pub fn set_hostname(hostname: &str) -> SysResult<()> {
     Ok(())
 }
 
-/// Enters an existing container process's UTS, cgroup, optional time, and mount namespaces.
-/// Caller must be single-threaded so `setns(CLONE_NEWNS)` succeeds.
-pub fn enter_container_namespaces(target_pid: u32) -> SysResult<()> {
+/// Enters an existing container process's namespaces in canonical order:
+/// `user` (if distinct) -> `ipc` -> `uts` -> `cgroup` -> `pid` -> optional `net` -> optional `time` -> `mnt`.
+/// Caller must be single-threaded so `setns(CLONE_NEWUSER)` and `setns(CLONE_NEWNS)` succeed.
+pub fn enter_container_namespaces(target_pid: u32, isolate_net: bool) -> SysResult<()> {
     if target_pid <= 1 {
         return Err(SysError::InvalidArgument {
             op: "enter_container_namespaces",
@@ -71,19 +100,57 @@ pub fn enter_container_namespaces(target_pid: u32) -> SysResult<()> {
         File::open(&path).map_err(|e| SysError::path_io("open ns", path, e))
     };
 
-    // Open all namespace descriptors before modifying any namespace of the calling process.
+    // Open all namespace descriptors before mutating any namespace of the calling process.
+    let user_fd = File::open(format!("/proc/{target_pid}/ns/user")).ok();
+    let ipc_fd = File::open(format!("/proc/{target_pid}/ns/ipc")).ok();
     let uts_fd = open_ns("uts")?;
     let cgroup_fd = open_ns("cgroup")?;
+    let pid_fd = File::open(format!("/proc/{target_pid}/ns/pid")).ok();
+    let net_fd = if isolate_net {
+        File::open(format!("/proc/{target_pid}/ns/net")).ok()
+    } else {
+        None
+    };
     let time_fd = File::open(format!("/proc/{target_pid}/ns/time")).ok();
     let mnt_fd = open_ns("mnt")?;
 
+    let self_pid = std::process::id();
+    if let Some(uf) = &user_fd
+        && !is_same_ns(target_pid, self_pid, "user")
+    {
+        userns::enter_user_namespace(uf.as_raw_fd())?;
+    }
+    if let Some(ifd) = &ipc_fd
+        && !is_same_ns(target_pid, self_pid, "ipc")
+    {
+        call_setns(ifd, libc::CLONE_NEWIPC, "setns(ipc)")?;
+    }
     call_setns(&uts_fd, libc::CLONE_NEWUTS, "setns(uts)")?;
     call_setns(&cgroup_fd, libc::CLONE_NEWCGROUP, "setns(cgroup)")?;
-    if let Some(tf) = &time_fd {
+    if let Some(pfd) = &pid_fd
+        && !is_same_ns(target_pid, self_pid, "pid")
+    {
+        call_setns(pfd, libc::CLONE_NEWPID, "setns(pid)")?;
+    }
+    if let Some(nfd) = &net_fd
+        && !is_same_ns(target_pid, self_pid, "net")
+    {
+        call_setns(nfd, libc::CLONE_NEWNET, "setns(net)")?;
+    }
+    if let Some(tf) = &time_fd
+        && !is_same_ns(target_pid, self_pid, "time")
+    {
         let _ = call_setns(tf, CLONE_NEWTIME, "setns(time)");
     }
     call_setns(&mnt_fd, libc::CLONE_NEWNS, "setns(mnt)")?;
     Ok(())
+}
+
+fn is_same_ns(target_pid: u32, self_pid: u32, kind: &str) -> bool {
+    matches!(
+        (read_ns_inode(target_pid, kind), read_ns_inode(self_pid, kind)),
+        (Ok(a), Ok(b)) if a == b
+    )
 }
 
 /// Reads the numeric inode identifier from `/proc/<pid>/ns/<kind>`.
@@ -148,13 +215,18 @@ pub fn host_mount_ns_inode() -> SysResult<u64> {
     read_ns_inode(1, "mnt")
 }
 
+/// Reads PID 1's PID namespace inode to guarantee container PID scanners never match host.
+pub fn host_pid_ns_inode() -> SysResult<u64> {
+    read_ns_inode(1, "pid")
+}
+
 /// Returns whether a directory path exists and is accessible.
 #[must_use]
 pub fn path_is_dir(path: &Path) -> bool {
     path.is_dir()
 }
 
-fn call_setns(file: &File, nstype: libc::c_int, op: &'static str) -> SysResult<()> {
+pub(crate) fn call_setns(file: &File, nstype: libc::c_int, op: &'static str) -> SysResult<()> {
     // SAFETY: `file` is a valid open `/proc/<pid>/ns/*` descriptor matching `nstype`.
     let rc = unsafe { libc::setns(file.as_raw_fd(), nstype) };
     if rc < 0 {

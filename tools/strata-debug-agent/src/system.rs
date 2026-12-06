@@ -1,4 +1,4 @@
-//! L5 read-only kernel diagnostics: pstore ramoops, dmesg, tracefs, and bpftrace presets.
+//! Read-only kernel diagnostics: pstore ramoops, dmesg, tracefs, and bpftrace presets.
 
 pub(crate) mod android;
 pub(crate) mod lsposed;
@@ -15,7 +15,8 @@ pub(crate) use android::{inspect_ksu, sqlite_inspect};
 pub(crate) use lsposed::inspect_lsposed;
 use parsers::parse_pstore_text;
 
-const L5_HINT: &str = "Enable read-only L5 mounts via: strata config set-l5-diag on";
+const KERNEL_DIAG_HINT: &str =
+    "Enable read-only kernel diagnostic mounts via: strata config set-kernel-diag on";
 
 /// Reads pstore ramoops files directly or via `host-exec` and highlights OEM watchdog/panic hits.
 pub(crate) async fn collect_pstore(pstore_dir: &str) -> Value {
@@ -130,7 +131,7 @@ pub(crate) fn inspect_tracing(tracing_dir: &str, limit: usize) -> Value {
     let caps =
         json!({"btfVmlinux": btf, "tracefs": tracefs, "bpffsMounted": bpffs, "bpftrace": bpftrace});
     if !tracefs {
-        return json!({"ok": true, "available": false, "reason": format!("tracefs not mounted at {tracing_dir}; {L5_HINT}"), "capabilities": caps});
+        return json!({"ok": true, "available": false, "reason": format!("tracefs not mounted at {tracing_dir}; {KERNEL_DIAG_HINT}"), "capabilities": caps});
     }
     let current_tracer = std::fs::read_to_string(tdir.join("current_tracer")).unwrap_or_default();
     let tracing_on = std::fs::read_to_string(tdir.join("tracing_on")).unwrap_or_default();
@@ -165,7 +166,7 @@ pub(crate) async fn run_kernel_probe(preset: &str, duration_sec: u64) -> Value {
     };
     let dur = duration_sec.clamp(1, 30);
     if !Path::new("/sys/kernel/tracing/current_tracer").exists() {
-        return json!({"ok": true, "available": false, "preset": preset, "reason": format!("tracefs unavailable; {L5_HINT}")});
+        return json!({"ok": true, "available": false, "preset": preset, "reason": format!("tracefs unavailable; {KERNEL_DIAG_HINT}")});
     }
     let script = format!("{prog} interval:s:{dur} {{ exit(); }}");
     let res = run_local(

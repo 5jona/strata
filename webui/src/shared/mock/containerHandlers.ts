@@ -82,7 +82,7 @@ export function handleContainerMockInvoke(
   method: string,
   params: Record<string, unknown>,
 ): unknown {
-  const { defaultId, container, config, sshKeys, dropbearLogs } = state;
+  const { defaultId, container, config, sshKeys, containerLogs } = state;
 
   switch (method) {
     case STRATA_METHODS.SERVICE_LIST:
@@ -212,8 +212,8 @@ export function handleContainerMockInvoke(
     case STRATA_METHODS.CONTAINER_LOGS:
       return {
         container: container.id,
-        logPath: `${STRATA_PATHS.DEFAULT_LOGS_DIR}/${defaultId}-sshd.log`,
-        lines: [...dropbearLogs],
+        logPath: `${STRATA_PATHS.DEFAULT_LOGS_DIR}/${defaultId}.log`,
+        lines: [...containerLogs],
       };
     case STRATA_METHODS.CONTAINER_CONFIG_GET:
       return { container: container.id, config: cloneConfig(config) };

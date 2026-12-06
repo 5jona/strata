@@ -132,6 +132,16 @@ class DeviceRunner:
                 _ensure_ssh_control_dir(), f"adb-{token}-{self.ssh_port}.sock"
             )
             atexit.register(self.close)
+            probe = subprocess.run(
+                [*self._ssh_prefix(), "true"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if probe.returncode != 0:
+                self.close()
+                self.mode = "adb"
+                self.ssh_target = None
         else:
             self.ssh_port = remote_port
             if resolved_ssh and "@" not in resolved_ssh:
@@ -214,6 +224,9 @@ class DeviceRunner:
     def build_host_argv(self, cmd: str) -> list[str]:
         if self.mode == "ssh":
             return [*self._ssh_prefix(), f"{HOST_EXEC} /system/bin/sh -c {shlex.quote(cmd)}"]
+        if self.mode == "adb":
+            assert self.adb_serial is not None
+            return ["adb", "-s", self.adb_serial, "shell", f"su -c {shlex.quote(cmd)}"]
         if self.mode == "host-exec":
             return [HOST_EXEC, "/system/bin/sh", "-c", cmd]
         return ["/system/bin/sh", "-c", cmd]
@@ -228,13 +241,19 @@ class DeviceRunner:
             )
         return res
 
-    def container_cmd(self, cmd: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    def container_cmd(
+        self, cmd: str, check: bool = True, container_id: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        if container_id is not None or self.mode in {"local", "adb"}:
+            c_flag = f"-c {shlex.quote(container_id)} " if container_id else ""
+            return self.su(
+                f"/data/adb/ksu/bin/strata {c_flag}exec /bin/sh -c {shlex.quote(cmd)}",
+                check=check,
+            )
         if self.mode == "ssh":
             argv = [*self._ssh_prefix(), cmd]
-        elif self.mode == "host-exec":
-            argv = ["/bin/sh", "-c", cmd]
         else:
-            return self.su(f"/data/adb/ksu/bin/strata exec /bin/sh -c {shlex.quote(cmd)}", check=check)
+            argv = ["/bin/sh", "-c", cmd]
         res = subprocess.run(argv, text=True, capture_output=True, check=False)
         if check and res.returncode != 0:
             raise RuntimeError(

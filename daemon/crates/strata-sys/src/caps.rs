@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use strata_protocol::capabilities::{CapMask, CapProfile, cap};
+use strata_protocol::capabilities::{CapMask, CapProfile, InitMode, cap};
 
 use crate::error::{SysError, SysResult};
 
@@ -32,11 +32,20 @@ pub fn read_last_cap() -> u32 {
 }
 
 /// Enforces `profile` on the calling thread's bounding, effective, permitted, and inheritable sets.
-/// Dropping from the bounding set ensures capabilities remain bounded across `execve` as root.
 pub fn apply_cap_profile(profile: CapProfile) -> SysResult<()> {
+    apply_cap_profile_for(profile, InitMode::Lightweight, false)
+}
+
+/// Enforces `profile` for the given `InitMode` and `USER_NS` state on the calling thread.
+/// Dropping from the bounding set ensures capabilities remain bounded across `execve` as root.
+pub fn apply_cap_profile_for(
+    profile: CapProfile,
+    init_mode: InitMode,
+    in_user_ns: bool,
+) -> SysResult<()> {
     let last_cap = read_last_cap();
-    let desired = profile.desired_mask(last_cap);
-    let drops = profile.bounding_drops(last_cap);
+    let desired = profile.desired_mask_for(init_mode, in_user_ns, last_cap);
+    let drops = profile.bounding_drops_for(init_mode, in_user_ns, last_cap);
 
     // Drop undesired bounding capabilities first while CAP_SETPCAP is still held.
     for bit in drops {

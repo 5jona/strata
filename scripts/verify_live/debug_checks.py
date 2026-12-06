@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import shlex
 
 from verify_live.runner import DeviceRunner
 
 
-def _run_debug_json(dev: DeviceRunner, cmd: str) -> dict:
-    res = dev.container_cmd(cmd, check=False)
+def _run_debug_json(dev: DeviceRunner, cmd: str, target_id: str | None = None) -> dict:
+    res = dev.container_cmd(cmd, check=False, container_id=target_id)
     assert res.returncode == 0, f"'{cmd}' failed (rc={res.returncode}): {res.stderr or res.stdout}"
     try:
         payload = json.loads(res.stdout)
@@ -19,21 +20,33 @@ def _run_debug_json(dev: DeviceRunner, cmd: str) -> dict:
     return payload
 
 
-def verify_debug_tools(dev: DeviceRunner) -> None:
+def verify_debug_tools(dev: DeviceRunner, target_id: str | None = None) -> None:
+    c_flag = f"-c {shlex.quote(target_id)} " if target_id else ""
     rel = dev.su(
-        "/data/adb/ksu/bin/strata exec host-exec getprop ro.build.version.release"
+        f"/data/adb/ksu/bin/strata {c_flag}exec host-exec getprop ro.build.version.release"
     ).stdout.strip()
     assert rel, "host-exec getprop returned empty"
 
-    ver_out = dev.container_cmd("strata-debug --version", check=False)
+    sd_rel = dev.container_cmd(
+        "strata-debug host-exec -- /system/bin/getprop ro.build.version.release",
+        check=False,
+        container_id=target_id,
+    )
+    assert sd_rel.returncode == 0 and sd_rel.stdout.strip(), (
+        f"strata-debug host-exec failed (rc={sd_rel.returncode}): {sd_rel.stderr or sd_rel.stdout}"
+    )
+
+    ver_out = dev.container_cmd("strata-debug --version", check=False, container_id=target_id)
     assert ver_out.returncode == 0 and "strata-debug" in ver_out.stdout, (
         f"strata-debug --version failed: {ver_out.stderr or ver_out.stdout}"
     )
 
-    probe = _run_debug_json(dev, "strata-debug health --no-sf --no-sideveil")
+    probe = _run_debug_json(dev, "strata-debug health --no-sf --no-sideveil", target_id)
     assert "package" in probe, f"strata-debug health missing package field: {probe}"
 
-    legacy_adb = dev.container_cmd("test ! -e /usr/local/bin/adb && echo clean", check=False)
+    legacy_adb = dev.container_cmd(
+        "test ! -e /usr/local/bin/adb && echo clean", check=False, container_id=target_id
+    )
     assert legacy_adb.stdout.strip() == "clean", "legacy /usr/local/bin/adb still exists in container"
 
     _run_debug_json(dev, "strata-debug cdp list-targets")

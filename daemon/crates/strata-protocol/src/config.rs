@@ -5,20 +5,27 @@ pub mod validate;
 use std::collections::BTreeMap;
 
 pub use crate::generated::config::{
-    BindMount, ContainerConfig, ContainerServiceRuntime, ContainerServiceSpec, ServiceDeleteResult,
-    ServiceLogsParams, ServiceLogsResult, ServiceRestartPolicy, ServiceSelectorParams,
-    ServiceStateChangedPayload, ServiceStatus, ServiceUpsertParams, SideVeilBridgeConfig,
-    SshConfig, StrataConfig, WebConsoleConfig,
+    BindMount, ContainerConfig, ContainerServiceRuntime, ContainerServiceSpec, InitMode,
+    ServiceDeleteResult, ServiceLogsParams, ServiceLogsResult, ServiceRestartPolicy,
+    ServiceSelectorParams, ServiceStateChangedPayload, ServiceStatus, ServiceUpsertParams,
+    SideVeilBridgeConfig, SshConfig, StrataConfig, WebConsoleConfig,
 };
 pub use validate::{ConfigValidationError, validate_container_config, validate_container_id};
 
 use crate::capabilities::CapProfile;
 use crate::constants::{
-    CONFIG_SCHEMA_VERSION, CONTAINER_DROPBEAR_PID_PATH, DEFAULT_CONTAINERS_ROOT,
-    DEFAULT_DNS_SERVERS, DEFAULT_EXTRA_CHAR_DEVS, DEFAULT_OOM_SCORE_ADJ, DEFAULT_SIDEVEIL_HUB_SOCK,
-    DEFAULT_SSH_KEEPALIVE_SECS, DEFAULT_SSH_LISTEN_ADDR, DEFAULT_SSH_PORT, DEFAULT_WEB_PORT,
-    L5_DIAG_MOUNT_PATHS, SIDEVEIL_PLUGIN_ID,
+    CONFIG_SCHEMA_VERSION, DEFAULT_CONTAINER_USER, DEFAULT_CONTAINERS_ROOT, DEFAULT_DNS_SERVERS,
+    DEFAULT_EXTRA_CHAR_DEVS, DEFAULT_OOM_SCORE_ADJ, DEFAULT_SIDEVEIL_HUB_SOCK,
+    DEFAULT_SSH_KEEPALIVE_SECS, DEFAULT_SSH_LISTEN_ADDR, DEFAULT_SSH_PORT, DEFAULT_UID_MAP_COUNT,
+    DEFAULT_UID_MAP_START, DEFAULT_WEB_PORT, KERNEL_DIAG_MOUNT_PATHS, SIDEVEIL_PLUGIN_ID,
 };
+
+#[allow(clippy::derivable_impls)]
+impl Default for InitMode {
+    fn default() -> Self {
+        Self::Systemd
+    }
+}
 
 impl Default for WebConsoleConfig {
     fn default() -> Self {
@@ -51,10 +58,10 @@ impl Default for SshConfig {
     }
 }
 
-/// Returns the canonical opt-in read-only L5 kernel diagnostic bind mounts.
+/// Returns the canonical opt-in read-only kernel diagnostic bind mounts.
 #[must_use]
-pub fn l5_diag_mounts() -> Vec<BindMount> {
-    L5_DIAG_MOUNT_PATHS
+pub fn kernel_diag_mounts() -> Vec<BindMount> {
+    KERNEL_DIAG_MOUNT_PATHS
         .iter()
         .map(|path| BindMount {
             host_path: (*path).to_owned(),
@@ -98,6 +105,10 @@ impl ContainerConfig {
             fsck_on_mount: true,
             noatime: true,
             init_command: Vec::new(),
+            init_mode: InitMode::Systemd,
+            default_user: DEFAULT_CONTAINER_USER.to_owned(),
+            uid_map_start: DEFAULT_UID_MAP_START,
+            uid_map_count: DEFAULT_UID_MAP_COUNT,
             services: Vec::new(),
         }
     }
@@ -114,44 +125,21 @@ impl ContainerConfig {
         }
     }
 
-    /// Returns the init command: explicit `init_command`, foreground key-only Dropbear when
-    /// `ssh.enabled` is true, or a signal-aware idle shell holder when SSH is disabled.
+    /// Returns the init command: explicit `init_command`, `/sbin/init` for `InitMode::Systemd`,
+    /// or a signal-aware lightweight idle reaper for `InitMode::Lightweight`.
     #[must_use]
     pub fn effective_init_command(&self) -> Vec<String> {
         if !self.init_command.is_empty() {
             return self.init_command.clone();
         }
-        if !self.ssh.enabled {
-            return vec![
+        match self.init_mode {
+            InitMode::Systemd => vec!["/sbin/init".to_owned()],
+            InitMode::Lightweight => vec![
                 "/bin/sh".to_owned(),
                 "-c".to_owned(),
                 "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done".to_owned(),
-            ];
+            ],
         }
-        let keepalive = self.ssh.keepalive_secs.to_string();
-        let bind = format!("{}:{}", self.ssh.listen_addr, self.ssh.port);
-        [
-            "/usr/sbin/dropbear",
-            "-F",
-            "-E",
-            "-e",
-            "-s",
-            "-g",
-            "-m",
-            "-K",
-            &keepalive,
-            "-P",
-            CONTAINER_DROPBEAR_PID_PATH,
-            "-r",
-            "/etc/dropbear/dropbear_ed25519_host_key",
-            "-r",
-            "/etc/dropbear/dropbear_rsa_host_key",
-            "-p",
-            &bind,
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
     }
 }
 
@@ -187,6 +175,28 @@ impl StrataConfig {
             .map(|(k, v)| (k.as_str(), v))
     }
 
+    /// Allocates the next non-overlapping `uidMapStart` slot of size `DEFAULT_UID_MAP_COUNT`.
+    #[must_use]
+    pub fn next_uid_map_start(&self) -> u32 {
+        let mut candidate = DEFAULT_UID_MAP_START;
+        loop {
+            let Some(cand_end) = candidate.checked_add(DEFAULT_UID_MAP_COUNT) else {
+                return candidate;
+            };
+            let overlaps = self.containers.values().any(|c| {
+                let c_end = c.uid_map_start.saturating_add(c.uid_map_count);
+                candidate < c_end && c.uid_map_start < cand_end
+            });
+            if !overlaps {
+                return candidate;
+            }
+            let Some(next) = candidate.checked_add(DEFAULT_UID_MAP_COUNT) else {
+                return candidate;
+            };
+            candidate = next;
+        }
+    }
+
     /// Validates all identifiers, paths, bounds, and cross-container conflict invariants.
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         validate::validate_strata_config(self)
@@ -208,83 +218,5 @@ fn default_extra_char_devs() -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_with_main() -> StrataConfig {
-        let mut cfg = StrataConfig {
-            default_container: Some("main".to_owned()),
-            ..StrataConfig::default()
-        };
-        cfg.containers
-            .insert("main".to_owned(), ContainerConfig::default_for_id("main"));
-        cfg
-    }
-
-    #[test]
-    fn default_config_starts_empty_and_validates() {
-        let cfg = StrataConfig::default();
-        assert!(cfg.validate().is_ok());
-        assert!(cfg.default_container.is_none());
-        assert!(cfg.containers.is_empty());
-        assert!(cfg.get_container(None).is_none());
-    }
-
-    #[test]
-    fn container_default_config_generates_key_only_dropbear() {
-        let cfg = sample_with_main();
-        assert!(cfg.validate().is_ok());
-        let (id, main) = cfg.get_container(None).expect("main container must exist");
-        assert_eq!(id, "main");
-        assert!(cfg.is_default_container("main"));
-        assert_eq!(main.extra_char_devs, vec!["uinput".to_owned()]);
-        let init = main.effective_init_command();
-        assert_eq!(init[0], "/usr/sbin/dropbear");
-        assert!(init.contains(&"-e".to_owned()));
-        assert!(init.contains(&"-s".to_owned()));
-        assert!(init.contains(&"-g".to_owned()));
-        assert!(init.contains(&"0.0.0.0:2222".to_owned()));
-    }
-
-    #[test]
-    fn effective_init_command_respects_ssh_disabled_and_custom_init() {
-        let mut cfg = sample_with_main();
-        let main = cfg.containers.get_mut("main").expect("main container");
-        main.ssh.enabled = false;
-        main.ssh.port = 0;
-        assert!(cfg.validate().is_ok());
-
-        let headless_init = cfg.containers["main"].effective_init_command();
-        assert_eq!(headless_init[0], "/bin/sh");
-        assert!(!headless_init.iter().any(|arg| arg.contains("dropbear")));
-
-        let main = cfg.containers.get_mut("main").expect("main container");
-        main.init_command = ["/usr/bin/env", "sleep", "infinity"]
-            .map(str::to_owned)
-            .to_vec();
-        assert_eq!(
-            main.effective_init_command(),
-            vec!["/usr/bin/env", "sleep", "infinity"]
-        );
-    }
-
-    #[test]
-    fn deserializes_legacy_config_without_web_or_noatime() {
-        let legacy = r#"{
-            "version": 1,
-            "defaultContainer": "main",
-            "containers": {
-                "main": {
-                    "imagePath": "/data/local/strata/containers/main/rootfs.img",
-                    "mountDir": "/data/local/strata/containers/main/mnt",
-                    "hostname": "strata-main"
-                }
-            }
-        }"#;
-        let parsed: StrataConfig = serde_json::from_str(legacy).expect("parse legacy config");
-        assert!(parsed.validate().is_ok());
-        assert_eq!(parsed.default_container.as_deref(), Some("main"));
-        assert_eq!(parsed.web, WebConsoleConfig::default());
-        assert!(parsed.containers["main"].noatime);
-    }
-}
+#[path = "config/tests.rs"]
+mod tests;

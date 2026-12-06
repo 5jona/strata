@@ -4,7 +4,7 @@ use std::os::fd::AsRawFd;
 use std::process::{Command, Stdio};
 
 use serde_json::json;
-use strata_protocol::constants::DEFAULT_CONTAINER_WORKDIR;
+use strata_protocol::CapProfile;
 use strata_protocol::rpc::{
     AttachLease, SessionAcquireParams, SessionMode, SessionReleaseParams, methods,
 };
@@ -19,6 +19,7 @@ use crate::client::StrataClient;
 pub(crate) fn run_interactive(
     mut client: StrataClient,
     container: Option<String>,
+    user: Option<String>,
     debug: bool,
     command: Vec<String>,
 ) -> Result<i32, String> {
@@ -26,7 +27,11 @@ pub(crate) fn run_interactive(
         return Err("command must not be empty".to_owned());
     }
 
-    let req = SessionAcquireParams { container, debug };
+    let req = SessionAcquireParams {
+        container,
+        debug,
+        user: user.clone(),
+    };
     let lease: AttachLease = client
         .call_typed(
             methods::SESSION_ACQUIRE,
@@ -35,6 +40,7 @@ pub(crate) fn run_interactive(
         .map_err(|(code, msg)| format!("error {code}: {msg}"))?;
 
     let caller_term = std::env::var("TERM").ok().filter(|s| !s.is_empty());
+    let target_user = user.unwrap_or_else(|| lease.default_user.clone());
 
     match lease.mode {
         SessionMode::Attached => {
@@ -53,12 +59,17 @@ pub(crate) fn run_interactive(
                 container_id: lease.container,
                 ns_pid,
                 cap_profile: lease.cap_profile,
+                init_mode: lease.init_mode,
+                in_user_ns: !lease.host_runtime,
+                user: Some(target_user),
                 command,
-                workdir: Some(DEFAULT_CONTAINER_WORKDIR.to_owned()),
+                workdir: None,
                 term: caller_term,
                 env: std::collections::BTreeMap::new(),
                 pty_ctty: false,
                 new_session: false,
+                pty_cols: None,
+                pty_rows: None,
             };
             match strata_runtime::run_enter(spec) {
                 Ok(never) => match never {},
@@ -73,11 +84,22 @@ pub(crate) fn run_interactive(
                 oom_score_adj: None,
                 cap_profile: lease.cap_profile,
                 host_runtime: lease.host_runtime,
+                host_bridge: matches!(
+                    lease.cap_profile,
+                    CapProfile::HostBridge | CapProfile::FullHostRuntime
+                ),
                 bind_data_local_tmp: lease.bind_data_local_tmp,
                 extra_char_devs: lease.extra_char_devs.clone(),
                 extra_mounts: lease.extra_mounts.clone(),
+                init_mode: lease.init_mode,
+                default_user: lease.default_user.clone(),
+                uid_map_start: lease.uid_map_start,
+                uid_map_count: lease.uid_map_count,
+                user: Some(target_user),
+                is_pid1_init: false,
+                custom_init_command: false,
                 command,
-                workdir: Some(DEFAULT_CONTAINER_WORKDIR.to_owned()),
+                workdir: None,
                 term: caller_term,
             };
 

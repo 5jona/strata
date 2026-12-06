@@ -15,6 +15,7 @@ use strata_runtime::provision::resize::create_sparse_ext4;
 use strata_runtime::{RuntimeError, RuntimeResult, storage};
 use strata_sys::{loopdev, mount};
 
+use crate::jobs::post_provision::needs_first_boot_setup;
 use crate::jobs::raw_image::provision_from_raw_image;
 
 pub(crate) const MAX_CONTAINER_SIZE_MB: u64 = 524_288; // 512 GiB
@@ -45,6 +46,7 @@ pub(crate) fn allocate_ssh_port(
 }
 
 /// Executes single-pass streaming provisioning from an archive or raw image reader into `cfg.image_path`.
+/// Returns `Ok(true)` when first-boot inside-container `defaultUser`/`sudo`/`openssh-server` setup is needed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn provision_from_reader<R, F>(
     reader: R,
@@ -57,7 +59,7 @@ pub(crate) fn provision_from_reader<R, F>(
     module_dir: Option<&Path>,
     cancel: Arc<AtomicBool>,
     mut on_progress: F,
-) -> RuntimeResult<()>
+) -> RuntimeResult<bool>
 where
     R: Read + Send,
     F: FnMut(&str, u64) + Send,
@@ -115,7 +117,7 @@ fn provision_from_tar<R, F>(
     module_dir: Option<&Path>,
     cancel: Arc<AtomicBool>,
     on_progress: &mut F,
-) -> RuntimeResult<()>
+) -> RuntimeResult<bool>
 where
     R: Read + Send,
     F: FnMut(&str, u64) + Send,
@@ -155,6 +157,8 @@ where
         extract_res.as_ref().map_or(0, |r| r.bytes_read),
     );
     let prov_res = provision_container_rootfs(mount_dir, cfg, ssh_keys, module_dir);
+    let needs_post = prov_res.is_ok() && needs_first_boot_setup(mount_dir, cfg);
     let _ = storage::teardown_container(container_id, cfg, None, None);
-    prov_res
+    prov_res?;
+    Ok(needs_post)
 }

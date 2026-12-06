@@ -68,11 +68,8 @@ import type {
   TaskRunParams,
   TaskRunResult,
   TaskSummary,
-  ToolsBootstrapParams,
   ToolsCacheCleanParams,
   ToolsCacheCleanResult,
-  ToolsCatalogParams,
-  ToolsCatalogResult,
   ToolsConfigGetParams,
   ToolsConfigResult,
   ToolsConfigSetParams,
@@ -147,10 +144,8 @@ export const STRATA_METHODS = {
   EVENTS_SUBSCRIBE: 'events.subscribe',
   TOOLS_STATUS: 'tools.status',
   TOOLS_LIST: 'tools.list',
-  TOOLS_CATALOG: 'tools.catalog',
   TOOLS_CONFIG_GET: 'tools.configGet',
   TOOLS_CONFIG_SET: 'tools.configSet',
-  TOOLS_BOOTSTRAP: 'tools.bootstrap',
   TOOLS_INSTALL: 'tools.install',
   TOOLS_UNINSTALL: 'tools.uninstall',
   TOOLS_UPGRADE: 'tools.upgrade',
@@ -366,10 +361,6 @@ export interface StrataRpcMethodMap {
     params: ToolsListParams;
     result: ToolsListResult;
   };
-  'tools.catalog': {
-    params: ToolsCatalogParams;
-    result: ToolsCatalogResult;
-  };
   'tools.configGet': {
     params: ToolsConfigGetParams;
     result: ToolsConfigResult;
@@ -377,10 +368,6 @@ export interface StrataRpcMethodMap {
   'tools.configSet': {
     params: ToolsConfigSetParams;
     result: ToolsConfigResult;
-  };
-  'tools.bootstrap': {
-    params: ToolsBootstrapParams;
-    result: TaskRunResult;
   };
   'tools.install': {
     params: ToolsInstallParams;

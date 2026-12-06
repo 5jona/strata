@@ -4,6 +4,14 @@
   "title": "Strata Protocol Wire Schema",
   "description": "Single source of truth for Strata JSON-RPC 2.0 constants, methods, events, error codes, and wire DTOs.",
   "$defs": {
+    "InitMode": {
+      "type": "string",
+      "enum": [
+        "systemd",
+        "lightweight"
+      ],
+      "description": "Container PID 1 initialization mode."
+    },
     "ServiceRestartPolicy": {
       "type": "string",
       "enum": [
@@ -97,7 +105,6 @@
         "mise",
         "apt",
         "uv",
-        "bundle",
         "system",
         "apk",
         "pacman",
@@ -112,7 +119,7 @@
         "core-bridge",
         "mise-runtimes",
         "cli-dev",
-        "debug-l3-l5",
+        "diagnostics",
         "python-uv",
         "shell",
         "discovered"
@@ -132,7 +139,7 @@
       "type": "string",
       "enum": [
         "global",
-        "workspace"
+        "home"
       ],
       "description": "Configuration scope when pinning/activating a tool version via tools.use."
     },
@@ -153,15 +160,6 @@
         "error"
       ],
       "description": "Health check severity for container layout and tool diagnostics."
-    },
-    "ToolsBootstrapProfile": {
-      "type": "string",
-      "enum": [
-        "minimal",
-        "dev",
-        "debug"
-      ],
-      "description": "Bootstrap preset profile for container toolchain initialization."
     },
     "WebConsoleConfig": {
       "type": "object",
@@ -234,7 +232,7 @@
         "port",
         "keepaliveSecs"
       ],
-      "description": "Dropbear SSH listener settings for a container."
+      "description": "SSH listener settings for a container."
     },
     "ContainerServiceSpec": {
       "type": "object",
@@ -392,6 +390,22 @@
             "type": "string"
           }
         },
+        "initMode": {
+          "$ref": "#/$defs/InitMode"
+        },
+        "defaultUser": {
+          "type": "string"
+        },
+        "uidMapStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "uidMapCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
         "services": {
           "type": "array",
           "items": {
@@ -417,6 +431,10 @@
         "fsckOnMount",
         "noatime",
         "initCommand",
+        "initMode",
+        "defaultUser",
+        "uidMapStart",
+        "uidMapCount",
         "services"
       ],
       "description": "Per-container runtime, storage, isolation, and networking specification."
@@ -601,6 +619,50 @@
               "type": "null"
             }
           ]
+        },
+        "initMode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InitMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "defaultUser": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uidMapStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uidMapCount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -674,6 +736,16 @@
         },
         "debug": {
           "type": "boolean"
+        },
+        "user": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -746,6 +818,22 @@
           "items": {
             "$ref": "#/$defs/BindMount"
           }
+        },
+        "initMode": {
+          "$ref": "#/$defs/InitMode"
+        },
+        "defaultUser": {
+          "type": "string"
+        },
+        "uidMapStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "uidMapCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         }
       },
       "additionalProperties": false,
@@ -760,7 +848,11 @@
         "hostRuntime",
         "bindDataLocalTmp",
         "extraCharDevs",
-        "extraMounts"
+        "extraMounts",
+        "initMode",
+        "defaultUser",
+        "uidMapStart",
+        "uidMapCount"
       ],
       "description": "Lease granted by stratad to strata CLI for local setns or stage2 sessions."
     },
@@ -935,6 +1027,22 @@
         "hostRuntime": {
           "type": "boolean"
         },
+        "initMode": {
+          "$ref": "#/$defs/InitMode"
+        },
+        "defaultUser": {
+          "type": "string"
+        },
+        "uidMapStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "uidMapCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
         "uptimeMs": {
           "type": "integer",
           "minimum": 0
@@ -980,6 +1088,10 @@
         "primaryIpv4",
         "hostBridge",
         "hostRuntime",
+        "initMode",
+        "defaultUser",
+        "uidMapStart",
+        "uidMapCount",
         "uptimeMs",
         "restartCount",
         "activeLeases",
@@ -1477,6 +1589,16 @@
             }
           ]
         },
+        "user": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "timeoutSecs": {
           "anyOf": [
             {
@@ -1828,6 +1950,18 @@
         "devtmpfs": {
           "type": "boolean"
         },
+        "idmappedMounts": {
+          "type": "boolean"
+        },
+        "tmpfsXattr": {
+          "type": "boolean"
+        },
+        "posixMqueue": {
+          "type": "boolean"
+        },
+        "containerExemptionPresent": {
+          "type": "boolean"
+        },
         "systemdReady": {
           "type": "boolean"
         },
@@ -1851,6 +1985,10 @@
         "ioUring",
         "kvm",
         "devtmpfs",
+        "idmappedMounts",
+        "tmpfsXattr",
+        "posixMqueue",
+        "containerExemptionPresent",
         "systemdReady",
         "dockerReady"
       ],
@@ -2240,7 +2378,7 @@
             }
           ]
         },
-        "l5DiagnosticMounts": {
+        "kernelDiagnosticMounts": {
           "type": "boolean"
         },
         "syncAndroidDns": {
@@ -2248,6 +2386,50 @@
         },
         "noatime": {
           "type": "boolean"
+        },
+        "initMode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InitMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "defaultUser": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uidMapStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uidMapCount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -2259,7 +2441,7 @@
         "autoStart",
         "setDefault",
         "hostBridge",
-        "l5DiagnosticMounts",
+        "kernelDiagnosticMounts",
         "syncAndroidDns",
         "noatime"
       ],
@@ -2941,7 +3123,7 @@
         "layoutCompliant": {
           "type": "boolean"
         },
-        "workspaceDir": {
+        "homeDir": {
           "type": "string"
         },
         "miseConfigPath": {
@@ -3025,7 +3207,7 @@
       "required": [
         "container",
         "layoutCompliant",
-        "workspaceDir",
+        "homeDir",
         "miseConfigPath",
         "miseConfigPaths",
         "legacyStrataMiseDetected",
@@ -3217,160 +3399,6 @@
         "items"
       ],
       "description": "Grouped inventory of mise runtimes, uv tools, apt packages, and core bridge binaries."
-    },
-    "ToolsCatalogParams": {
-      "type": "object",
-      "properties": {
-        "container": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "group": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ToolGroupKind"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "query": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "description": "Parameters for tools.catalog."
-    },
-    "ToolCatalogEntry": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "summary": {
-          "type": "string"
-        },
-        "manager": {
-          "$ref": "#/$defs/ToolManagerKind"
-        },
-        "group": {
-          "$ref": "#/$defs/ToolGroupKind"
-        },
-        "defaultVersion": {
-          "type": "string"
-        },
-        "backendHint": {
-          "type": "string"
-        },
-        "arm64Verified": {
-          "type": "boolean"
-        },
-        "estimatedMb": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "recommended": {
-          "type": "boolean"
-        },
-        "tags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "summary",
-        "manager",
-        "group",
-        "defaultVersion",
-        "backendHint",
-        "arm64Verified",
-        "estimatedMb",
-        "recommended",
-        "tags"
-      ],
-      "description": "Curated ARM64/GKI-safe tool entry available for installation."
-    },
-    "ToolBundleSpec": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "summary": {
-          "type": "string"
-        },
-        "tools": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "summary",
-        "tools"
-      ],
-      "description": "Curated multi-tool installation preset bundle."
-    },
-    "ToolsCatalogResult": {
-      "type": "object",
-      "properties": {
-        "container": {
-          "type": "string"
-        },
-        "registryAvailable": {
-          "type": "boolean"
-        },
-        "entries": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ToolCatalogEntry"
-          }
-        },
-        "bundles": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ToolBundleSpec"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "container",
-        "registryAvailable",
-        "entries",
-        "bundles"
-      ],
-      "description": "Result returned by tools.catalog."
     },
     "ToolsConfigGetParams": {
       "type": "object",
@@ -3745,43 +3773,6 @@
       },
       "additionalProperties": false,
       "description": "Parameters for tools.configSet."
-    },
-    "ToolsBootstrapParams": {
-      "type": "object",
-      "properties": {
-        "container": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "profile": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ToolsBootstrapProfile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "mirrorPreset": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ToolMirrorPreset"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "description": "Parameters for tools.bootstrap."
     },
     "ToolsInstallParams": {
       "type": "object",

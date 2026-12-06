@@ -1,4 +1,4 @@
-//! Pure parsers and validators for L5 kernel diagnostics, SQLite read-only safety, KSU, and input devices.
+//! Pure parsers and validators for kernel diagnostics, SQLite read-only safety, KSU, and input devices.
 
 use std::sync::OnceLock;
 

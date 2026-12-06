@@ -10,14 +10,11 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use strata_protocol::{ContainerConfig, validate_container_id};
-use strata_sys::rootfs_io::RootDir;
 
 use crate::error::{RuntimeError, RuntimeResult};
 use crate::sync;
 
-const COLOROS_APT_SANDBOX_CONF: &str = "APT::Sandbox::User \"root\";\n";
-
-/// Applies ColorOS-safe APT sandbox configuration, runtime DNS/`host.env`/bridge sync,
+/// Applies runtime DNS/`host.env`/bridge/layout sync, SSH daemon port configuration,
 /// and optional SSH public key injection onto a freshly extracted mounted container rootfs.
 pub fn provision_container_rootfs(
     mount_dir: &Path,
@@ -25,25 +22,11 @@ pub fn provision_container_rootfs(
     ssh_keys: &[String],
     module_dir: Option<&Path>,
 ) -> RuntimeResult<()> {
-    let root = RootDir::open(mount_dir).map_err(RuntimeError::from_sys)?;
-
-    // Enforce APT::Sandbox::User "root" on Debian/Ubuntu rootfs images to avoid ColorOS watchdog reboots.
-    if root.is_dir(Path::new("etc/apt")) {
-        root.ensure_dir(Path::new("etc/apt/apt.conf.d"), 0o755)
-            .map_err(RuntimeError::from_sys)?;
-        root.write_atomic(
-            Path::new("etc/apt/apt.conf.d/99strata-sandbox"),
-            COLOROS_APT_SANDBOX_CONF.as_bytes(),
-            0o644,
-        )
-        .map_err(RuntimeError::from_sys)?;
-    }
-
     sync::sync_container_runtime_files(mount_dir, cfg, module_dir)?;
 
     if !ssh_keys.is_empty() {
         let joined = ssh_keys.join("\n");
-        let _ = sync::add_ssh_keys(mount_dir, &joined)?;
+        let _ = sync::add_ssh_keys_for_user(mount_dir, &joined, &cfg.default_user)?;
     }
 
     Ok(())
@@ -184,22 +167,18 @@ mod tests {
         let outside = base.join("outside.img");
         fs::write(&outside, b"keep-me").expect("write outside");
 
-        // Must reject deleting anything outside <root>/lab
         assert!(safe_delete_container_files(&root, "lab", &outside, &mnt, true).is_err());
         assert!(outside.is_file());
 
-        // Must reject traversal components
         let tricky = lab.join("../outside.img");
         assert!(safe_delete_container_files(&root, "lab", &tricky, &mnt, true).is_err());
         assert!(outside.is_file());
 
-        // Must reject dangling symlinks inside jail
         let dangling = lab.join("dangling.img");
         symlink(base.join("nonexistent-host-file"), &dangling).expect("dangling symlink");
         assert!(safe_delete_container_files(&root, "lab", &dangling, &mnt, true).is_err());
         let _ = fs::remove_file(&dangling);
 
-        // Must succeed for valid image inside jail
         let deleted = safe_delete_container_files(&root, "lab", &img, &mnt, true).expect("delete");
         assert!(deleted);
         assert!(!img.exists());
@@ -209,19 +188,19 @@ mod tests {
     }
 
     #[test]
-    fn provisions_coloros_apt_sandbox_and_ssh_keys() {
+    fn provisions_standard_layout_and_ssh_keys_without_99strata_sandbox() {
         let base = std::env::temp_dir().join(format!("strata-prov-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(base.join("etc/apt")).expect("create etc/apt");
+        fs::create_dir_all(base.join("etc/apt/apt.conf.d")).expect("create etc/apt");
 
         let mut cfg = ContainerConfig::default_for_id("lab");
         cfg.sync_android_dns = false;
         let keys = vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@host".to_owned()];
         provision_container_rootfs(&base, &cfg, &keys, None).expect("provision");
 
-        let apt_conf =
-            fs::read_to_string(base.join("etc/apt/apt.conf.d/99strata-sandbox")).expect("apt conf");
-        assert_eq!(apt_conf, COLOROS_APT_SANDBOX_CONF);
+        assert!(!base.join("etc/apt/apt.conf.d/99strata-sandbox").exists());
+        assert!(base.join("etc/strata/host.env").is_file());
+        assert!(base.join("etc/ssh/sshd_config.d/90-strata.conf").is_file());
         assert_eq!(sync::list_ssh_keys(&base).expect("keys"), keys);
 
         let _ = fs::remove_dir_all(&base);

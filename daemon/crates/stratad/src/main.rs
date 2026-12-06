@@ -7,6 +7,7 @@ mod error;
 mod jobs;
 mod manager;
 mod net_watcher;
+mod netstack;
 mod rpc_server;
 mod services;
 mod sideveil_hud;
@@ -89,6 +90,8 @@ enum HelperMode {
 fn run_helper_mode(mode: HelperMode, args: &[String]) -> ExitCode {
     let mut spec_fd: Option<RawFd> = None;
     let mut err_fd: Option<RawFd> = None;
+    let mut ready_fd: Option<RawFd> = None;
+    let mut pty_sock: Option<RawFd> = None;
     let mut idx = 0;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -98,6 +101,14 @@ fn run_helper_mode(mode: HelperMode, args: &[String]) -> ExitCode {
             }
             "--err-fd" if idx + 1 < args.len() => {
                 err_fd = args[idx + 1].parse::<RawFd>().ok();
+                idx += 2;
+            }
+            "--ready-fd" if idx + 1 < args.len() => {
+                ready_fd = args[idx + 1].parse::<RawFd>().ok();
+                idx += 2;
+            }
+            "--pty-sock" if idx + 1 < args.len() => {
+                pty_sock = args[idx + 1].parse::<RawFd>().ok();
                 idx += 2;
             }
             _ => idx += 1,
@@ -110,8 +121,8 @@ fn run_helper_mode(mode: HelperMode, args: &[String]) -> ExitCode {
     };
 
     let res = match mode {
-        HelperMode::Init => strata_runtime::run_stage2_from_fd(sfd, err_fd),
-        HelperMode::Exec => strata_runtime::run_enter_from_fd(sfd, err_fd),
+        HelperMode::Init => strata_runtime::run_stage2_from_fd(sfd, err_fd, ready_fd),
+        HelperMode::Exec => strata_runtime::run_enter_from_fd(sfd, err_fd, pty_sock),
     };
     let Err(err) = res;
     let msg = err.to_string();

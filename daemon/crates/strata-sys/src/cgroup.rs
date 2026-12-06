@@ -1,6 +1,9 @@
-//! Android-compatible cgroup v2/v1 isolation, teardown killing, and `oom_score_adj` helpers.
+//! Android-compatible cgroup v2/v1 isolation, delegation, recursive teardown, and `oom_score_adj`.
 
+use std::collections::BTreeSet;
+use std::ffi::CString;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +18,15 @@ const ROOT_CGROUP_PROCS: &[&str] = &[
     "/dev/cpuset/cgroup.procs",
     "/dev/freezer/cgroup.procs",
     "/dev/blkio/cgroup.procs",
+];
+
+const DELEGATED_CGROUP_FILES: &[&str] = &[
+    "cgroup.procs",
+    "cgroup.subtree_control",
+    "cgroup.threads",
+    "cgroup.events",
+    "cgroup.freeze",
+    "cgroup.kill",
 ];
 
 /// Returns the canonical cgroup v2 directory path for a given container ID.
@@ -45,11 +57,11 @@ pub fn ensure_container_cgroup(container_id: &str) -> SysResult<Option<PathBuf>>
     }
     let parent = v2_root.join(CGROUP_V2_NAMESPACE);
     fs::create_dir_all(&parent).map_err(|e| SysError::path_io("mkdir cgroup ns", &parent, e))?;
-    let _ = fs::set_permissions(&parent, fs::Permissions::from_mode(0o700));
+    let _ = fs::set_permissions(&parent, fs::Permissions::from_mode(0o755));
 
     let dir = parent.join(container_id);
     fs::create_dir_all(&dir).map_err(|e| SysError::path_io("mkdir container cgroup", &dir, e))?;
-    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o755));
     Ok(Some(dir))
 }
 
@@ -63,6 +75,37 @@ pub fn attach_pid_to_container_cgroup(container_id: &str, pid: u32) -> SysResult
     fs::write(&procs, format!("{pid}\n"))
         .map_err(|e| SysError::path_io("write cgroup.procs", &procs, e))?;
     Ok(Some(dir))
+}
+
+/// Enables available cgroup v2 subtree controllers and delegates `cgroup_dir` ownership
+/// to `(uid_base, uid_base)` so `systemd` inside `USER_NS` can manage child slices/units.
+pub fn delegate_cgroup_to_userns(cgroup_dir: &Path, uid_base: u32) -> SysResult<()> {
+    if let Some(parent) = cgroup_dir.parent() {
+        enable_available_controllers(parent);
+    }
+    enable_available_controllers(cgroup_dir);
+
+    chown_path(cgroup_dir, uid_base, uid_base)?;
+    for file in DELEGATED_CGROUP_FILES {
+        let p = cgroup_dir.join(file);
+        if p.exists() {
+            let _ = chown_path(&p, uid_base, uid_base);
+        }
+    }
+    if let Ok(entries) = fs::read_dir(cgroup_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s.starts_with("cpu.")
+                || s.starts_with("memory.")
+                || s.starts_with("pids.")
+                || s.starts_with("io.")
+            {
+                let _ = chown_path(&entry.path(), uid_base, uid_base);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Parses newline-separated PIDs from a `cgroup.procs` buffer.
@@ -82,14 +125,27 @@ pub fn parse_cgroup_procs(content: &str) -> Vec<u32> {
     pids
 }
 
-/// Reads all PIDs currently belonging to `cgroup_dir`.
+/// Recursively reads all PIDs belonging to `cgroup_dir` and any nested `systemd` child cgroups.
 #[must_use]
 pub fn read_cgroup_procs(cgroup_dir: &Path) -> Vec<u32> {
-    let procs_path = cgroup_dir.join("cgroup.procs");
-    match fs::read_to_string(&procs_path) {
-        Ok(raw) => parse_cgroup_procs(&raw),
-        Err(_) => Vec::new(),
+    let mut found = BTreeSet::new();
+    let mut stack = vec![cgroup_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if let Ok(raw) = fs::read_to_string(dir.join("cgroup.procs")) {
+            for pid in parse_cgroup_procs(&raw) {
+                found.insert(pid);
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                }
+            }
+        }
     }
+    found.into_iter().collect()
 }
 
 /// Parses `populated <0|1>` from a cgroup v2 `cgroup.events` buffer.
@@ -128,8 +184,19 @@ pub fn kill_cgroup(cgroup_dir: &Path) -> bool {
     fs::write(&kill_file, "1\n").is_ok()
 }
 
-/// Removes an empty container cgroup v2 directory (ignoring `ENOENT`).
+/// Recursively removes `cgroup_dir` and any nested child cgroup directories bottom-up.
 pub fn remove_container_cgroup(cgroup_dir: &Path) {
+    if !cgroup_dir.exists() {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(cgroup_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                remove_container_cgroup(&path);
+            }
+        }
+    }
     let _ = fs::remove_dir(cgroup_dir);
 }
 
@@ -155,34 +222,36 @@ pub fn write_oom_score_adj(pid: u32, score: i32) -> SysResult<()> {
         .map_err(|e| SysError::path_io("write oom_score_adj", path, e))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_and_deduplicates_cgroup_procs() {
-        let sample = "420\n102\n\n420\ninvalid\n0\n88\n";
-        assert_eq!(parse_cgroup_procs(sample), vec![88, 102, 420]);
+fn enable_available_controllers(dir: &Path) {
+    let Ok(controllers) = fs::read_to_string(dir.join("cgroup.controllers")) else {
+        return;
+    };
+    let mut enable = String::new();
+    for ctrl in controllers.split_whitespace() {
+        if matches!(ctrl, "cpu" | "memory" | "io" | "pids") {
+            if !enable.is_empty() {
+                enable.push(' ');
+            }
+            enable.push('+');
+            enable.push_str(ctrl);
+        }
     }
-
-    #[test]
-    fn builds_canonical_v2_cgroup_path() {
-        assert_eq!(
-            container_cgroup_v2_path("main"),
-            PathBuf::from("/sys/fs/cgroup/strata/main")
-        );
-    }
-
-    #[test]
-    fn parses_cgroup_events_populated() {
-        assert_eq!(
-            parse_cgroup_events_populated("populated 0\nfrozen 0\n"),
-            Some(false)
-        );
-        assert_eq!(
-            parse_cgroup_events_populated("populated 1\nfrozen 0\n"),
-            Some(true)
-        );
-        assert_eq!(parse_cgroup_events_populated("frozen 0\n"), None);
+    if !enable.is_empty() {
+        let _ = fs::write(dir.join("cgroup.subtree_control"), format!("{enable}\n"));
     }
 }
+
+fn chown_path(path: &Path, uid: u32, gid: u32) -> SysResult<()> {
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| SysError::InvalidCString(path.to_string_lossy().into_owned()))?;
+    // SAFETY: `c_path` is a valid NUL-terminated path string.
+    let rc = unsafe { libc::chown(c_path.as_ptr(), uid as libc::uid_t, gid as libc::gid_t) };
+    if rc < 0 {
+        return Err(SysError::path_os("chown", path));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "cgroup/tests.rs"]
+mod tests;

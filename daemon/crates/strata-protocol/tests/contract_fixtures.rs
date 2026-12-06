@@ -45,8 +45,8 @@ fn valid_golden_fixtures_roundtrip_without_wire_drift() {
     assert!(cfg.validate().is_ok());
     assert_eq!(cfg, StrataConfig::default());
 
-    let l5: ContainerConfig = assert_roundtrip("ContainerConfig.l5-diag.json");
-    assert_eq!(l5.extra_mounts.len(), 3);
+    let kernel_diag: ContainerConfig = assert_roundtrip("ContainerConfig.kernel-diag.json");
+    assert_eq!(kernel_diag.extra_mounts.len(), 3);
 
     let patch: ContainerConfigPatchParams =
         assert_roundtrip("ContainerConfigPatchParams.full.json");

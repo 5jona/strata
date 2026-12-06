@@ -89,21 +89,26 @@ impl CatalogClient {
 
         let (resolved_mirror, resolved_base, entries) = match self.download_catalog(&base_url).await
         {
-            Ok(list) => (mirror, base_url, list),
-            Err(primary_err) if mirror == DistroMirror::Tuna => {
+            Ok(list) if !list.is_empty() || mirror != DistroMirror::Tuna => {
+                (mirror, base_url, list)
+            }
+            primary_res => {
+                let reason = match primary_res {
+                    Ok(_) => "empty catalog".to_owned(),
+                    Err(e) => e.to_string(),
+                };
                 let fallback = DEFAULT_DISTRO_MIRROR_OFFICIAL.to_owned();
                 let list = self.download_catalog(&fallback).await.map_err(|fb_err| {
                     DaemonError::Internal(format!(
-                        "catalog fetch failed on TUNA ({primary_err}) and official ({fb_err})"
+                        "catalog fetch failed on TUNA ({reason}) and official ({fb_err})"
                     ))
                 })?;
                 (DistroMirror::Official, fallback, list)
             }
-            Err(err) => return Err(err),
         };
 
         let fetched_at_ms = now_unix_ms();
-        {
+        if !entries.is_empty() {
             let mut guard = self.cache.lock().await;
             guard.retain(|_, v| v.fetched_at.elapsed() < CACHE_TTL);
             if guard.len() >= MAX_CACHE_ENTRIES

@@ -15,5 +15,6 @@ pub mod procfs;
 pub mod pty;
 pub mod rootfs_io;
 pub mod selinux;
+pub mod tun;
 
 pub use error::{SysError, SysResult};

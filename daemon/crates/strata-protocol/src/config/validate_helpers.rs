@@ -1,8 +1,8 @@
-//! Path, hostname, char-device, and bind-mount safety helpers + validation tests.
+//! Path, hostname, user, char-device, and bind-mount safety helpers + validation tests.
 
 use crate::config::BindMount;
 use crate::config::validate::ConfigValidationError;
-use crate::constants::L5_DIAG_MOUNT_PATHS;
+use crate::constants::KERNEL_DIAG_MOUNT_PATHS;
 
 pub(super) fn validate_abs_path(container: &str, path: &str) -> Result<(), ConfigValidationError> {
     if !path.starts_with('/') || path.len() < 2 || normalize_abs_slashes(path) == "/" {
@@ -33,7 +33,7 @@ pub(super) fn normalize_abs_slashes(path: &str) -> String {
 
 pub(super) fn is_disallowed_mount_host_path(bm: &BindMount) -> bool {
     let norm = normalize_abs_slashes(&bm.host_path);
-    if bm.read_only && L5_DIAG_MOUNT_PATHS.contains(&norm.as_str()) {
+    if bm.read_only && KERNEL_DIAG_MOUNT_PATHS.contains(&norm.as_str()) {
         return false;
     }
     matches_prefix(&norm, "/dev")
@@ -62,6 +62,19 @@ pub(super) fn is_valid_hostname(name: &str) -> bool {
         .all(|&b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
 }
 
+pub(super) fn is_valid_posix_user(user: &str) -> bool {
+    let bytes = user.as_bytes();
+    if bytes.is_empty() || bytes.len() > 32 {
+        return false;
+    }
+    if !(bytes[0].is_ascii_lowercase() || bytes[0] == b'_') {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 pub(super) fn is_safe_char_dev_name(dev: &str) -> bool {
     if dev.is_empty()
         || dev.starts_with('/')
@@ -83,8 +96,10 @@ pub(super) fn is_safe_char_dev_name(dev: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::config::validate::{ConfigValidationError, validate_container_id};
-    use crate::config::{BindMount, ContainerConfig, StrataConfig, l5_diag_mounts};
+    use crate::config::validate::{
+        ConfigValidationError, validate_container_id, validate_default_user,
+    };
+    use crate::config::{BindMount, ContainerConfig, StrataConfig, kernel_diag_mounts};
     use crate::constants::CONFIG_SCHEMA_VERSION;
 
     #[test]
@@ -111,6 +126,7 @@ mod tests {
         cfg.containers
             .insert("main".to_owned(), ContainerConfig::default_for_id("main"));
         let mut second = ContainerConfig::default_for_id("lab");
+        second.uid_map_start = cfg.next_uid_map_start();
         second.ssh.port = 2222;
         cfg.containers.insert("lab".to_owned(), second);
         assert!(matches!(
@@ -126,12 +142,68 @@ mod tests {
             cfg.validate(),
             Err(ConfigValidationError::InvalidCharDev { .. })
         ));
-        for bypass in ["./block/sda", "foo/block/sda", "input/.", "input//event0"] {
+        for bad_dev in ["./block/sda", "foo/block/sda", "input/.", "input//event0"] {
             assert!(
-                !crate::config::validate::helpers::is_safe_char_dev_name(bypass),
-                "expected char dev rejection for '{bypass}'"
+                !crate::config::validate::helpers::is_safe_char_dev_name(bad_dev),
+                "expected char dev rejection for '{bad_dev}'"
             );
         }
+    }
+
+    #[test]
+    fn validates_default_user_and_non_overlapping_uid_maps() {
+        for ok in ["ubuntu", "root", "_apt", "dev_01-user"] {
+            assert!(validate_default_user(ok), "expected valid user '{ok}'");
+        }
+        for bad in [
+            "",
+            "Root",
+            "1user",
+            "-user",
+            "user:0",
+            "a".repeat(33).as_str(),
+        ] {
+            assert!(!validate_default_user(bad), "expected invalid user '{bad}'");
+        }
+
+        let mut cfg = StrataConfig {
+            default_container: Some("main".to_owned()),
+            ..StrataConfig::default()
+        };
+        cfg.containers
+            .insert("main".to_owned(), ContainerConfig::default_for_id("main"));
+
+        let mut second = ContainerConfig::default_for_id("lab");
+        second.ssh.port = 2223;
+        // Intentionally overlaps main's 200_000..265_536 range.
+        second.uid_map_start = 250_000;
+        cfg.containers.insert("lab".to_owned(), second);
+        assert!(matches!(
+            cfg.validate(),
+            Err(ConfigValidationError::OverlappingUidMap { .. })
+        ));
+
+        if let Some(lab) = cfg.containers.get_mut("lab") {
+            lab.uid_map_start = 265_536;
+        }
+        assert!(cfg.validate().is_ok());
+
+        if let Some(lab) = cfg.containers.get_mut("lab") {
+            lab.default_user = "BadUser".to_owned();
+        }
+        assert!(matches!(
+            cfg.validate(),
+            Err(ConfigValidationError::InvalidDefaultUser { .. })
+        ));
+
+        if let Some(lab) = cfg.containers.get_mut("lab") {
+            lab.default_user = "debian".to_owned();
+            lab.uid_map_start = 10_000;
+        }
+        assert!(matches!(
+            cfg.validate(),
+            Err(ConfigValidationError::InvalidUidMap { .. })
+        ));
     }
 
     #[test]
@@ -144,7 +216,7 @@ mod tests {
             .insert("main".to_owned(), ContainerConfig::default_for_id("main"));
         let main = cfg.containers.get_mut("main").expect("main container");
         main.extra_char_devs = vec!["uinput".to_owned(), "input/event0".to_owned()];
-        main.extra_mounts = l5_diag_mounts();
+        main.extra_mounts = kernel_diag_mounts();
         main.extra_mounts.push(BindMount {
             host_path: "/data/local/tmp/shared".to_owned(),
             container_path: "/mnt/shared".to_owned(),

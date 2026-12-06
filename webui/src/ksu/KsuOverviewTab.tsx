@@ -47,7 +47,7 @@ export function KsuOverviewTab({
   const isRunning = container.phase === 'running';
   const busy = busyKey !== null;
   const imageMissing = !container.disk.imageExists;
-  const sshCommand = buildSshCommand(container);
+  const sshCommand = buildSshCommand(container, container.defaultUser);
   const createCmd = `strata rpc container.create '{"id":"${container.id}","distroId":"debian-12","sizeMb":4096}'`;
   const allocated = splitBytes(container.disk.imageAllocatedBytes);
   const rootfsUsed = splitBytes(container.disk.rootfsUsedBytes ?? 0);
@@ -91,14 +91,17 @@ export function KsuOverviewTab({
                     {container.id}
                   </span>
                   {container.isDefault ? <Badge variant="accent">默认</Badge> : null}
+                  <Badge variant="neutral">
+                    {container.initMode === 'systemd' ? 'systemd' : '轻量'}
+                  </Badge>
                   <Badge variant={phaseMeta.variant} dot pulse={isRunning}>
                     {phaseMeta.label}
                   </Badge>
                 </div>
                 <p className="mt-1 truncate font-mono text-[11px] text-[var(--text-secondary)]">
                   {isRunning
-                    ? `${hostPrefix}PID ${container.nsPid ?? '-'} · 运行 ${formatUptime(container.uptimeMs)}`
-                    : `${hostPrefix}${container.imagePath}`}
+                    ? `${hostPrefix}PID ${container.nsPid ?? '-'} · ${container.defaultUser} (UID ${container.uidMapStart}) · 运行 ${formatUptime(container.uptimeMs)}`
+                    : `${hostPrefix}${container.defaultUser} · ${container.imagePath}`}
                 </p>
               </div>
             </div>

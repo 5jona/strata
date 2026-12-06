@@ -46,11 +46,25 @@ export function QuickControlSection({
               {phaseInfo.label}
             </Badge>
           </div>
-          <p className="strata-meta-line mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
-            {isRunning
-              ? `${hostPrefix}PID ${container.nsPid ?? '-'} · ${formatUptime(container.uptimeMs)} · ${formatBytes(container.disk.imageAllocatedBytes)}`
-              : `${hostPrefix}镜像 ${formatBytes(container.disk.imageAllocatedBytes)} · ${container.imagePath}`}
-          </p>
+          <div className="strata-meta-line mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+            {isRunning ? (
+              <>
+                {hostPrefix ? <span>{hostPrefix.replace(/ · $/, '')}</span> : null}
+                <span>PID {container.nsPid ?? '-'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatUptime(container.uptimeMs)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatBytes(container.disk.imageAllocatedBytes)}</span>
+              </>
+            ) : (
+              <>
+                {hostPrefix ? <span>{hostPrefix.replace(/ · $/, '')}</span> : null}
+                <span>镜像 {formatBytes(container.disk.imageAllocatedBytes)}</span>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{container.imagePath}</span>
+              </>
+            )}
+          </div>
         </div>
 
         {imageMissing ? (
@@ -96,7 +110,11 @@ export function QuickControlSection({
       <div className="grid grid-cols-2 gap-2">
         <ControlTile
           label={copyStatus === 'copied' ? '已复制 SSH' : '复制 SSH'}
-          subtitle={container.sshEnabled ? `:${container.sshPort}` : 'SSH 未启用'}
+          subtitle={
+            container.sshEnabled
+              ? `${container.defaultUser || 'ubuntu'} · :${container.sshPort}`
+              : 'SSH 未启用'
+          }
           icon={<Terminal className="size-4" />}
           active={container.sshEnabled && copyStatus === 'copied'}
           disabled={!container.sshEnabled}

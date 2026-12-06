@@ -1,7 +1,8 @@
 //! Container configuration CLI subcommands (`strata config ...`).
 
-use strata_protocol::config::{BindMount, l5_diag_mounts};
-use strata_protocol::constants::L5_DIAG_MOUNT_PATHS;
+use strata_protocol::capabilities::InitMode;
+use strata_protocol::config::{BindMount, kernel_diag_mounts};
+use strata_protocol::constants::KERNEL_DIAG_MOUNT_PATHS;
 use strata_protocol::rpc::{
     ContainerConfigPatchParams, ContainerConfigResult, ContainerSelectorParams, methods,
 };
@@ -38,9 +39,9 @@ pub(crate) fn handle_config(
             }
             Ok(0)
         }
-        "set-l5-diag" => {
+        "set-kernel-diag" => {
             let Some(arg) = rest.get(1) else {
-                return Err("usage: strata config set-l5-diag <on|off>".to_owned());
+                return Err("usage: strata config set-kernel-diag <on|off>".to_owned());
             };
             let enable = parse_on_off(arg)?;
             let get_params = serde_json::to_value(ContainerSelectorParams {
@@ -50,7 +51,7 @@ pub(crate) fn handle_config(
             let current_val = rpc_or_err(client.call(methods::CONTAINER_CONFIG_GET, get_params))?;
             let current: ContainerConfigResult =
                 serde_json::from_value(current_val).map_err(|e| e.to_string())?;
-            let updated_mounts = merge_l5_diag_mounts(&current.config.extra_mounts, enable);
+            let updated_mounts = merge_kernel_diag_mounts(&current.config.extra_mounts, enable);
             let patch = ContainerConfigPatchParams {
                 container,
                 extra_mounts: Some(updated_mounts),
@@ -63,12 +64,13 @@ pub(crate) fn handle_config(
             if json_mode {
                 print_json(&val);
             } else {
-                println!("Updated container configuration (set-l5-diag={arg}).");
+                println!("Updated container configuration (set-kernel-diag={arg}).");
             }
             Ok(0)
         }
         "set-image" | "set-mount" | "set-hostname" | "set-port" | "set-host-bridge"
-        | "set-host-runtime" | "set-char-devs" | "set-mounts" => {
+        | "set-host-runtime" | "set-char-devs" | "set-mounts" | "set-init-mode"
+        | "set-default-user" => {
             let Some(arg) = rest.get(1) else {
                 return Err(format!("usage: strata config {action} <value>"));
             };
@@ -86,8 +88,8 @@ pub(crate) fn handle_config(
         }
         other => Err(format!(
             "unknown config action '{other}' (expected show|reload|set-image|set-mount|\
-             set-hostname|set-port|set-host-bridge|set-host-runtime|set-char-devs|\
-             set-mounts|set-l5-diag)"
+             set-hostname|set-port|set-init-mode|set-default-user|\
+             set-host-bridge|set-host-runtime|set-char-devs|set-mounts|set-kernel-diag)"
         )),
     }
 }
@@ -113,11 +115,23 @@ pub(crate) fn build_config_patch(
         }
         "set-host-bridge" => patch.host_bridge = Some(parse_bool_arg(arg, action)?),
         "set-host-runtime" => patch.host_runtime = Some(parse_bool_arg(arg, action)?),
+        "set-init-mode" => patch.init_mode = Some(parse_init_mode(arg)?),
+        "set-default-user" => patch.default_user = Some(arg.trim().to_owned()),
         "set-char-devs" => patch.extra_char_devs = Some(parse_char_devs(arg)?),
         "set-mounts" => patch.extra_mounts = Some(parse_mount_specs(arg)?),
         other => return Err(format!("unsupported config patch action '{other}'")),
     }
     Ok(patch)
+}
+
+fn parse_init_mode(raw: &str) -> Result<InitMode, String> {
+    match raw.trim() {
+        "systemd" => Ok(InitMode::Systemd),
+        "lightweight" => Ok(InitMode::Lightweight),
+        other => Err(format!(
+            "invalid init mode '{other}' (expected systemd|lightweight)"
+        )),
+    }
 }
 
 fn parse_bool_arg(raw: &str, action: &str) -> Result<bool, String> {
@@ -135,7 +149,7 @@ pub(crate) fn parse_on_off(raw: &str) -> Result<bool, String> {
         "on" => Ok(true),
         "off" => Ok(false),
         _ => Err(format!(
-            "invalid toggle '{raw}' for set-l5-diag (expected on|off)"
+            "invalid toggle '{raw}' for set-kernel-diag (expected on|off)"
         )),
     }
 }
@@ -196,14 +210,14 @@ fn parse_single_mount_spec(spec: &str) -> Result<BindMount, String> {
     })
 }
 
-pub(crate) fn merge_l5_diag_mounts(existing: &[BindMount], enable: bool) -> Vec<BindMount> {
+pub(crate) fn merge_kernel_diag_mounts(existing: &[BindMount], enable: bool) -> Vec<BindMount> {
     let mut out: Vec<BindMount> = existing
         .iter()
-        .filter(|bm| !L5_DIAG_MOUNT_PATHS.contains(&bm.container_path.as_str()))
+        .filter(|bm| !KERNEL_DIAG_MOUNT_PATHS.contains(&bm.container_path.as_str()))
         .cloned()
         .collect();
     if enable {
-        out.extend(l5_diag_mounts());
+        out.extend(kernel_diag_mounts());
     }
     out
 }
@@ -232,6 +246,13 @@ mod tests {
 
         let p = build_config_patch(None, "set-char-devs", "none").expect("char-devs none");
         assert_eq!(p.extra_char_devs, Some(Vec::new()));
+
+        let p = build_config_patch(None, "set-init-mode", "lightweight").expect("init-mode");
+        assert_eq!(p.init_mode, Some(InitMode::Lightweight));
+        assert!(build_config_patch(None, "set-init-mode", "openrc").is_err());
+
+        let p = build_config_patch(None, "set-default-user", "dev").expect("default-user");
+        assert_eq!(p.default_user.as_deref(), Some("dev"));
     }
 
     #[test]
@@ -250,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn merges_and_strips_l5_diag_mounts_without_clobbering_user_mounts() {
+    fn merges_and_strips_kernel_diag_mounts_without_clobbering_user_mounts() {
         assert!(parse_on_off("on").expect("on"));
         assert!(!parse_on_off("off").expect("off"));
         assert!(parse_on_off("true").is_err());
@@ -260,17 +281,17 @@ mod tests {
             container_path: "/mnt/work".to_owned(),
             read_only: false,
         };
-        let enabled = merge_l5_diag_mounts(std::slice::from_ref(&user_mount), true);
+        let enabled = merge_kernel_diag_mounts(std::slice::from_ref(&user_mount), true);
         assert_eq!(enabled.len(), 4);
         assert_eq!(enabled[0], user_mount);
-        assert_eq!(enabled[1..], l5_diag_mounts()[..]);
+        assert_eq!(enabled[1..], kernel_diag_mounts()[..]);
 
         // Enabling twice stays idempotent.
-        let enabled_again = merge_l5_diag_mounts(&enabled, true);
+        let enabled_again = merge_kernel_diag_mounts(&enabled, true);
         assert_eq!(enabled_again, enabled);
 
-        // Disabling removes only canonical L5 mounts and keeps user mounts intact.
-        let disabled = merge_l5_diag_mounts(&enabled, false);
+        // Disabling removes only canonical kernel diagnostic mounts and keeps user mounts intact.
+        let disabled = merge_kernel_diag_mounts(&enabled, false);
         assert_eq!(disabled, vec![user_mount]);
     }
 }

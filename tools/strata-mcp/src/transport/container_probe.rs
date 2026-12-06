@@ -184,7 +184,7 @@ pub(crate) fn parse_container_list_probe(stdout: &str, stderr: &str, ok: bool) -
     } else if containers.iter().all(|c| c.phase != "running") {
         "all Strata containers are stopped".to_owned()
     } else {
-        "running Strata container(s) have Dropbear SSH disabled".to_owned()
+        "running Strata container(s) have container SSH disabled".to_owned()
     };
 
     ContainerProbe {
@@ -202,7 +202,7 @@ pub(crate) fn build_container_required_error(tool: &str, probe: &ContainerProbe)
     } else if probe.containers.is_empty() {
         "No Strata container exists; create and start a container with SSH enabled."
     } else {
-        "Call device_manage(action=\"start_container\") (or enable Dropbear SSH) to recover container transport."
+        "Call device_manage(action=\"start_container\") (or enable container SSH) to recover container transport."
     };
     let containers_json: Vec<Value> = probe
         .containers

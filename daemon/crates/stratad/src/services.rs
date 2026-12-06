@@ -161,7 +161,7 @@ impl ServiceSupervisor {
             Arc::clone(self),
             cid,
             spec.clone(),
-            cfg.cap_profile(),
+            cfg,
             ns_pid,
             Arc::clone(&slot),
             generation,

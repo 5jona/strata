@@ -155,19 +155,21 @@ pub(super) fn write_nonblocking(fd: std::os::fd::RawFd, buf: &[u8]) -> io::Resul
     }
 }
 
-pub(super) fn terminate_pty_group(pgid: u32) {
-    if pgid <= 1 || !namespace::pid_exists(pgid) {
+pub(super) fn terminate_pty_group(pid: u32) {
+    if pid <= 1 || !namespace::pid_exists(pid) {
         return;
     }
-    let _ = pty::signal_process_group(pgid, libc::SIGHUP);
-    if wait_pid_gone(pgid, Duration::from_millis(400)) {
+    // Signal `pid_A` directly so its signal forwarder relays `SIGHUP`/`SIGTERM` to `-pid_B` inside `PID_NS`.
+    let _ = namespace::send_signal(pid, libc::SIGHUP);
+    if wait_pid_gone(pid, Duration::from_millis(400)) {
         return;
     }
-    let _ = pty::signal_process_group(pgid, libc::SIGTERM);
-    if wait_pid_gone(pgid, Duration::from_millis(1200)) {
+    let _ = namespace::send_signal(pid, libc::SIGTERM);
+    if wait_pid_gone(pid, Duration::from_millis(1200)) {
         return;
     }
-    let _ = pty::signal_process_group(pgid, libc::SIGKILL);
+    let _ = namespace::send_signal(pid, libc::SIGKILL);
+    let _ = pty::signal_process_group(pid, libc::SIGKILL);
 }
 
 fn wait_pid_gone(pid: u32, timeout: Duration) -> bool {
@@ -181,9 +183,13 @@ fn wait_pid_gone(pid: u32, timeout: Duration) -> bool {
     !namespace::pid_exists(pid)
 }
 
-/// Builds the container login shell invocation for `auto|bash|zsh|fish|nu` PTY requests.
+/// Builds the container login shell invocation for `auto|bash|zsh|fish|nu` PTY requests
+/// using the dynamically resolved `$USER` and `$HOME` inside the container.
 #[must_use]
-pub(crate) fn build_pty_shell_command(shell_pref: Option<&str>) -> Vec<String> {
+pub(crate) fn build_pty_shell_command(
+    shell_pref: Option<&str>,
+    target_user: Option<&str>,
+) -> Vec<String> {
     let normalized = match shell_pref.map(str::trim) {
         Some("bash") => "bash",
         Some("zsh") => "zsh",
@@ -191,24 +197,37 @@ pub(crate) fn build_pty_shell_command(shell_pref: Option<&str>) -> Vec<String> {
         Some("nu" | "nushell") => "nu",
         _ => "auto",
     };
+    let safe_user: String = target_user
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        })
+        .unwrap_or("root")
+        .to_owned();
 
     let script = if normalized == "auto" {
-        concat!(
-            "shell=$(awk -F: '$1==\"root\"{print $7; exit}' /etc/passwd 2>/dev/null || true); ",
-            "if [ -n \"$shell\" ] && [ -x \"$shell\" ]; then ",
-            "export SHELL=\"$shell\"; ",
-            "case \"$(basename \"$shell\")\" in nu) exec \"$shell\" --login ;; *) exec \"$shell\" -l ;; esac; ",
-            "fi; ",
-            "if [ -x /bin/bash ]; then export SHELL=/bin/bash; exec /bin/bash -l; fi; ",
-            "export SHELL=/bin/sh; exec /bin/sh -l"
+        format!(
+            concat!(
+                "u=\"${{USER:-{user}}}\"; ",
+                "shell=$(awk -F: -v u=\"$u\" '$1==u{{print $7; exit}}' /etc/passwd 2>/dev/null || true); ",
+                "if [ -n \"$shell\" ] && [ -x \"$shell\" ]; then ",
+                "export SHELL=\"$shell\"; ",
+                "case \"$(basename \"$shell\")\" in nu) exec \"$shell\" --login ;; *) exec \"$shell\" -l ;; esac; ",
+                "fi; ",
+                "if [ -x /bin/bash ]; then export SHELL=/bin/bash; exec /bin/bash -l; fi; ",
+                "export SHELL=/bin/sh; exec /bin/sh -l"
+            ),
+            user = safe_user
         )
-        .to_owned()
     } else {
         let login_flag = if normalized == "nu" { "--login" } else { "-l" };
         format!(
             concat!(
                 "target=\"\"; ",
-                "for d in /root/.local/share/mise/shims /root/.local/bin /opt/strata/mise/shims /opt/strata/bin /usr/local/bin /usr/bin /bin; do ",
+                "h=\"${{HOME:-/root}}\"; ",
+                "for d in \"$h/.local/share/mise/shims\" \"$h/.local/bin\" /opt/strata/mise/shims /opt/strata/bin /usr/local/bin /usr/bin /bin; do ",
                 "if [ -x \"$d/{sh}\" ]; then target=\"$d/{sh}\"; break; fi; ",
                 "done; ",
                 "if [ -z \"$target\" ]; then target=$(command -v {sh} 2>/dev/null || true); fi; ",
@@ -231,19 +250,21 @@ mod tests {
 
     #[test]
     fn builds_safe_pty_shell_commands_for_auto_and_modern_shells() {
-        let auto = build_pty_shell_command(None);
+        let auto = build_pty_shell_command(None, Some("ubuntu"));
         assert_eq!(auto[0], "/bin/sh");
         assert!(auto[2].contains("/etc/passwd"));
+        assert!(auto[2].contains("ubuntu"));
 
-        let zsh = build_pty_shell_command(Some("zsh"));
-        assert!(zsh[2].contains("/root/.local/share/mise/shims"));
+        let zsh = build_pty_shell_command(Some("zsh"), Some("ubuntu"));
+        assert!(zsh[2].contains("$h/.local/share/mise/shims"));
         assert!(zsh[2].contains("exec \"$target\" -l"));
 
-        let nu = build_pty_shell_command(Some("nushell"));
+        let nu = build_pty_shell_command(Some("nushell"), None);
         assert!(nu[2].contains("exec \"$target\" --login"));
 
-        let unknown = build_pty_shell_command(Some("zsh;rm -rf /"));
+        let unknown = build_pty_shell_command(Some("zsh;rm -rf /"), Some("bad;user"));
         assert!(unknown[2].contains("/etc/passwd"));
+        assert!(!unknown[2].contains("bad;user"));
     }
 
     #[test]

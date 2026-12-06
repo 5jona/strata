@@ -40,7 +40,7 @@ impl ContainerManager {
         Ok(id)
     }
 
-    /// Returns tailed Dropbear/init log lines for one container.
+    /// Returns tailed init/container log lines for one container.
     pub(crate) async fn read_logs(
         &self,
         params: ContainerLogsParams,
@@ -207,7 +207,9 @@ impl ContainerManager {
                 storage::mount_rootfs(&entry, mdir.as_deref())?;
             }
             let op_res = match add_params {
-                Some(p) => sync::add_ssh_keys(&mount_dir, &p.public_key),
+                Some(p) => {
+                    sync::add_ssh_keys_for_user(&mount_dir, &p.public_key, &entry.default_user)
+                }
                 None => sync::list_ssh_keys(&mount_dir).map(|keys| (keys, 0)),
             };
             if !was_mounted {

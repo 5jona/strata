@@ -3,14 +3,14 @@
 
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
-use strata_protocol::CapProfile;
-use strata_protocol::constants::DEFAULT_CONTAINER_WORKDIR;
+use strata_protocol::ContainerConfig;
 use strata_runtime::{EnterSpec, spec_pipe};
 use strata_sys::{pidfd::PidFd, pty};
 use tokio::process::Command;
@@ -198,14 +198,16 @@ impl PtyRegistry {
         }
     }
 
-    /// Spawns a new interactive PTY session inside a running container via `stratad __exec`.
+    /// Spawns a new interactive PTY session inside a running container via `stratad __exec`
+    /// with container-namespace `/dev/ptmx` allocation returned over `--pty-sock`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn spawn_session(
         self: &Arc<Self>,
         self_exe: &Path,
         container_id: String,
         ns_pid: u32,
-        cap_profile: CapProfile,
+        cfg: &ContainerConfig,
+        user: Option<String>,
         cols: u16,
         rows: u16,
         shell: Option<Vec<String>>,
@@ -218,28 +220,33 @@ impl PtyRegistry {
             ));
         }
 
-        let pair = pty::open_pty(cols.max(20), rows.max(5)).map_err(|e| e.to_string())?;
-        let slave_in = pair.slave;
-        let slave_out = slave_in
-            .try_clone()
-            .map_err(|e| format!("dup pty slave stdout: {e}"))?;
-        let slave_err = slave_in
-            .try_clone()
-            .map_err(|e| format!("dup pty slave stderr: {e}"))?;
+        let (pty_sock_parent, pty_sock_child) =
+            StdUnixStream::pair().map_err(|e| format!("create pty socketpair: {e}"))?;
+        let pty_child_raw = pty_sock_child.as_raw_fd();
 
-        let command = shell.unwrap_or_else(|| crate::web::pty_codec::build_pty_shell_command(None));
+        let target_user = user.unwrap_or_else(|| cfg.default_user.clone());
+        let command = shell.unwrap_or_else(|| {
+            crate::web::pty_codec::build_pty_shell_command(None, Some(&target_user))
+        });
         let mut pty_env = std::collections::BTreeMap::new();
         pty_env.insert("COLORTERM".to_owned(), "truecolor".to_owned());
+        let clamped_cols = cols.max(20);
+        let clamped_rows = rows.max(5);
         let spec = EnterSpec {
             container_id: container_id.clone(),
             ns_pid,
-            cap_profile,
+            cap_profile: cfg.cap_profile(),
+            init_mode: cfg.init_mode,
+            in_user_ns: !cfg.host_runtime,
+            user: Some(target_user),
             command,
-            workdir: Some(DEFAULT_CONTAINER_WORKDIR.to_owned()),
+            workdir: None,
             term: Some("xterm-256color".to_owned()),
             env: pty_env,
             pty_ctty: true,
             new_session: true,
+            pty_cols: Some(clamped_cols),
+            pty_rows: Some(clamped_rows),
         };
 
         let spec_fd = spec_pipe::create_spec_pipe(&spec).map_err(|e| e.to_string())?;
@@ -254,45 +261,50 @@ impl PtyRegistry {
             .arg(spec_raw.to_string())
             .arg("--err-fd")
             .arg(err_raw.to_string())
-            .stdin(Stdio::from(slave_in))
-            .stdout(Stdio::from(slave_out))
-            .stderr(Stdio::from(slave_err));
-        // SAFETY: Clears `FD_CLOEXEC` only for this child's pipe fds via async-signal-safe `fcntl`.
+            .arg("--pty-sock")
+            .arg(pty_child_raw.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // SAFETY: Clears `FD_CLOEXEC` only for this child's pipe/socket fds via async-signal-safe `fcntl`.
         unsafe {
-            cmd.pre_exec(move || spec_pipe::clear_cloexec_pre_exec(&[spec_raw, err_raw]));
+            cmd.pre_exec(move || {
+                spec_pipe::clear_cloexec_pre_exec(&[spec_raw, err_raw, pty_child_raw])
+            });
         }
         let mut child = cmd.spawn().map_err(|e| format!("spawn pty helper: {e}"))?;
 
         drop(spec_fd);
         drop(err_write);
+        drop(pty_sock_child);
 
-        let exec_res =
-            tokio::task::spawn_blocking(move || spec_pipe::read_exec_error(err_read)).await;
-        match exec_res {
-            Ok(Ok(None)) => {}
-            Ok(Ok(Some(msg))) => {
+        let master_res =
+            tokio::task::spawn_blocking(move || match spec_pipe::read_exec_error(err_read) {
+                Ok(None) => pty::recv_fd(pty_sock_parent.as_raw_fd()).map_err(|e| e.to_string()),
+                Ok(Some(msg)) => Err(msg),
+                Err(e) => Err(e.to_string()),
+            })
+            .await;
+        let master_fd = match master_res {
+            Ok(Ok(fd)) => fd,
+            Ok(Err(msg)) => {
                 let _ = child.kill().await;
                 let _ = child.wait().await;
                 return Err(msg);
-            }
-            Ok(Err(e)) => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                return Err(e.to_string());
             }
             Err(e) => {
                 let _ = child.kill().await;
                 let _ = child.wait().await;
                 return Err(format!("pty exec check join: {e}"));
             }
-        }
+        };
 
         let pid = child.id().unwrap_or(0);
         let pidfd = PidFd::open(pid).map_err(|e| format!("pidfd_open({pid}): {e}"))?;
         let session_id = format!("pty-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let (stdin_tx, stdin_rx) = mpsc::channel::<Vec<u8>>(64);
         let (out_tx, _) = broadcast::channel::<Vec<u8>>(512);
-        let master = Arc::new(pair.master);
+        let master = Arc::new(master_fd);
 
         let session = Arc::new(PtySession {
             session_id: session_id.clone(),

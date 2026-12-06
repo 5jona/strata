@@ -51,13 +51,14 @@ fn run_stage2_helper(args: &[String]) -> ExitCode {
         eprintln!("strata __stage2: missing --spec-fd");
         return ExitCode::from(2);
     };
-    let Err(err) = strata_runtime::run_stage2_from_fd(fd, None);
+    let Err(err) = strata_runtime::run_stage2_from_fd(fd, None, None);
     eprintln!("strata __stage2: {err}");
     ExitCode::FAILURE
 }
 
 fn run_cli(args: &[String]) -> Result<i32, String> {
     let mut container: Option<String> = None;
+    let mut user: Option<String> = None;
     let mut socket_path = PathBuf::from(DEFAULT_SOCKET_PATH);
     let mut json_mode = false;
     let mut idx = 0;
@@ -66,6 +67,10 @@ fn run_cli(args: &[String]) -> Result<i32, String> {
         match args[idx].as_str() {
             "-c" | "--container" if idx + 1 < args.len() => {
                 container = Some(args[idx + 1].clone());
+                idx += 2;
+            }
+            "-u" | "--user" if idx + 1 < args.len() => {
+                user = Some(args[idx + 1].clone());
                 idx += 2;
             }
             "--socket" if idx + 1 < args.len() => {
@@ -128,40 +133,54 @@ fn run_cli(args: &[String]) -> Result<i32, String> {
             })?;
             Ok(0)
         }
-        "enter" => interactive::run_interactive(
-            client,
-            container,
-            false,
-            vec!["/bin/bash".to_owned(), "-l".to_owned()],
-        ),
-        "exec" => {
-            let (target, cmd) = if container.is_none()
-                && rest.len() >= 3
-                && rest.get(1).map(String::as_str) == Some("--")
-            {
-                (Some(rest[0].clone()), &rest[2..])
-            } else if rest.first().map(String::as_str) == Some("--") {
-                (container, &rest[1..])
-            } else {
-                (container, rest)
-            };
-            if cmd.is_empty() {
-                return Err("usage: strata [-c <id>] exec [--] <command> [args...]".to_owned());
-            }
-            interactive::run_interactive(client, target, false, cmd.to_vec())
-        }
-        "py" => {
-            let mut cmd = vec!["/usr/bin/python3".to_owned()];
-            cmd.extend(rest.iter().cloned());
-            interactive::run_interactive(client, container, false, cmd)
-        }
-        "debug" => {
-            let cmd = if rest.is_empty() {
+        "enter" => {
+            let (parsed_user, rem) = extract_user_flag(rest, user)?;
+            let cmd = if rem.is_empty() {
                 vec!["/bin/bash".to_owned(), "-l".to_owned()]
             } else {
-                rest.to_vec()
+                rem.to_vec()
             };
-            interactive::run_interactive(client, container, true, cmd)
+            interactive::run_interactive(client, container, parsed_user, false, cmd)
+        }
+        "exec" => {
+            let (parsed_user, rem) = extract_user_flag(rest, user)?;
+            let (target, cmd) = if container.is_none()
+                && rem.len() >= 3
+                && rem.get(1).map(String::as_str) == Some("--")
+            {
+                (Some(rem[0].clone()), &rem[2..])
+            } else if rem.first().map(String::as_str) == Some("--") {
+                (container, &rem[1..])
+            } else {
+                (container, rem)
+            };
+            if cmd.is_empty() {
+                return Err(
+                    "usage: strata [-c <id>] [-u <user>] exec [--] <command> [args...]".to_owned(),
+                );
+            }
+            interactive::run_interactive(client, target, parsed_user, false, cmd.to_vec())
+        }
+        "py" => {
+            let (parsed_user, rem) = extract_user_flag(rest, user)?;
+            let mut cmd = vec!["/usr/bin/python3".to_owned()];
+            cmd.extend(rem.iter().cloned());
+            interactive::run_interactive(client, container, parsed_user, false, cmd)
+        }
+        "debug" => {
+            let (parsed_user, rem) = extract_user_flag(rest, user)?;
+            let cmd = if rem.is_empty() {
+                vec!["/bin/bash".to_owned(), "-l".to_owned()]
+            } else {
+                rem.to_vec()
+            };
+            interactive::run_interactive(
+                client,
+                container,
+                parsed_user.or_else(|| Some("root".to_owned())),
+                true,
+                cmd,
+            )
         }
         "dns" => {
             let val = rpc_or_err(client.call(methods::CONTAINER_SYNC_DNS, selector()))?;
@@ -204,7 +223,7 @@ fn run_cli(args: &[String]) -> Result<i32, String> {
         }
         "config" => commands::handle_config(&mut client, container, rest, json_mode),
         "tools" => commands::handle_tools(&mut client, container, rest, json_mode),
-        "task" => commands::handle_task(&mut client, container, rest, json_mode),
+        "task" => commands::handle_task(&mut client, container, user, rest, json_mode),
         "daemon" => commands::handle_daemon(&mut client, rest, json_mode),
         "web" => commands::handle_web(&mut client, rest, json_mode),
         "rpc" => commands::handle_raw_rpc(&mut client, rest),
@@ -214,35 +233,49 @@ fn run_cli(args: &[String]) -> Result<i32, String> {
     }
 }
 
+fn extract_user_flag(
+    args: &[String],
+    existing: Option<String>,
+) -> Result<(Option<String>, &[String]), String> {
+    match args {
+        [flag, val, rest @ ..] if flag == "-u" || flag == "--user" => Ok((Some(val.clone()), rest)),
+        [flag] if flag == "-u" || flag == "--user" => {
+            Err("missing username after -u/--user".to_owned())
+        }
+        _ => Ok((existing, args)),
+    }
+}
+
 fn print_usage() {
     println!(
         "\
-Usage: strata [-c <container>] [--json] [--socket <path>] <command> [args...]
+Usage: strata [-c <container>] [-u <user>] [--json] [--socket <path>] <command> [args...]
 
 Commands:
-  start                       Start supervised container service (Dropbear SSH)
+  start                       Start container PID 1 init (systemd / lightweight)
   stop                        Stop container with zero-residual mount/loop teardown
   restart                     Restart container cleanly
-  status                      Show container runtime, SSH, mount, loop, and disk status
+  status                      Show container runtime, initMode, USER_NS, SSH, mount, and disk status
   list                        List all configured containers
   enter                       Open an interactive bash login shell (local setns)
   exec <cmd...>               Execute a command inside the container
   py [script] [args...]       Run Python 3 inside the container
   debug [cmd...]              Enter standalone full host-runtime mode (/dev,/sys,/proc)
   dns                         Sync /etc/resolv.conf, /run/strata/host.env, and bridges
-  logs [lines]                Show recent Dropbear/init logs
-  ssh-key <list|add <key>>    Inspect or append authorized SSH public keys
+  logs [lines]                Show recent container init logs
+  ssh-key <list|add|remove>   Inspect, append, or remove authorized SSH public keys
   compact                     Run native FITRIM ioctl to reclaim sparse image blocks
   fsck                        Stop container and run e2fsck -f -y on rootfs image
   backup [out.img.gz]         Stop container and write atomic gzip-compressed backup
-  tools <action> [args...]    Manage mise/uv/apt toolchains, mirrors, and doctor checks
-                                status | list | catalog | config | bootstrap | install
-                                uninstall | upgrade | doctor | cache-clean
+  tools <action> [args...]    Manage discovered toolchains, mirrors, and doctor checks
+                                status | list | config | install | uninstall
+                                upgrade | doctor | cache-clean
   config <action> [value]     Inspect or update container configuration:
                                 show | reload | set-image | set-mount | set-hostname | set-port
+                                set-init-mode <systemd|lightweight> | set-default-user <name>
                                 set-host-bridge <true|false> | set-host-runtime <true|false>
                                 set-char-devs <csv|none> | set-mounts <src:dst[:ro|rw],...|none>
-                                set-l5-diag <on|off>
+                                set-kernel-diag <on|off>
   task <run|list|cancel|logs> Run, inspect, cancel, or replay logs of daemon tasks
   daemon <status|ping|health|capabilities|logs>
                               Inspect stratad daemon health, kernel caps, and logs

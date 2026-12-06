@@ -1,4 +1,4 @@
-//! L1 WebView CDP target listing, JS evaluation, console capture, and DOM auditing.
+//! WebView CDP target listing, JS evaluation, console capture, and DOM auditing.
 
 pub(crate) mod discovery;
 pub(crate) mod forward;
@@ -260,8 +260,8 @@ mod tests {
             "horizontalOverflow",
             "horizontalOverflowSelectors",
             "toastBottomOverlap",
-            r#"[data-pochita="toast-viewport"]"#,
-            r#"[data-pochita="app-shell-bottom"]"#,
+            r#"[data-gk="toast-viewport"]"#,
+            r#"[data-gk="app-shell-bottom"]"#,
             "brokenImages",
             "naturalWidth",
             "domNodeCount",

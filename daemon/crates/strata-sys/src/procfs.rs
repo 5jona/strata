@@ -1,4 +1,4 @@
-//! `/proc` process discovery, dual-signal container PID collection, `SO_PEERCRED`, and disk stats.
+//! `/proc` process discovery, multi-signal container PID collection, `SO_PEERCRED`, and disk stats.
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -20,15 +20,26 @@ pub const ANDROID_CLASSPATH_KEYS: &[&str] = &[
     "STANDALONE_SYSTEMSERVER_JARS",
 ];
 
-/// Collects all live PIDs belonging to a container using two independent signals:
-/// 1. `/sys/fs/cgroup/strata/<id>/cgroup.procs` (if present).
-/// 2. `/proc/[0-9]*/ns/mnt` matching `target_mnt_ns_inode` (only when verified distinct from PID 1).
-///
-/// Always excludes PID 1, the calling process, and any caller-specified `excluded_pids`.
+/// Collects all live PIDs belonging to a container using recursive cgroup traversal
+/// and `/proc/[0-9]*/ns/mnt` matching (excluding host PID 1, self, and `excluded_pids`).
 #[must_use]
 pub fn collect_container_pids(
     cgroup_dir: Option<&Path>,
     target_mnt_ns_inode: Option<u64>,
+    excluded_pids: &[u32],
+) -> Vec<u32> {
+    collect_container_pids_with_ns(cgroup_dir, target_mnt_ns_inode, None, excluded_pids)
+}
+
+/// Collects all live PIDs belonging to a container using three independent signals:
+/// 1. Recursive traversal of `/sys/fs/cgroup/strata/<id>/` `cgroup.procs` (including `systemd` sub-cgroups).
+/// 2. `/proc/[0-9]*/ns/mnt` matching `target_mnt_ns_inode` (verified distinct from host PID 1).
+/// 3. `/proc/[0-9]*/ns/pid` matching `target_pid_ns_inode` (verified distinct from host PID 1).
+#[must_use]
+pub fn collect_container_pids_with_ns(
+    cgroup_dir: Option<&Path>,
+    target_mnt_ns_inode: Option<u64>,
+    target_pid_ns_inode: Option<u64>,
     excluded_pids: &[u32],
 ) -> Vec<u32> {
     let mut found = BTreeSet::new();
@@ -39,10 +50,17 @@ pub fn collect_container_pids(
         }
     }
 
-    if let Some(target_ns) = target_mnt_ns_inode {
-        let host_ns = namespace::host_mount_ns_inode().ok();
-        if host_ns.is_some() && host_ns != Some(target_ns) {
-            scan_proc_for_mnt_ns(target_ns, &mut found);
+    if let Some(target_mnt) = target_mnt_ns_inode {
+        let host_mnt = namespace::host_mount_ns_inode().ok();
+        if host_mnt.is_some() && host_mnt != Some(target_mnt) {
+            scan_proc_for_ns("mnt", target_mnt, &mut found);
+        }
+    }
+
+    if let Some(target_pid_ns) = target_pid_ns_inode {
+        let host_pid_ns = namespace::host_pid_ns_inode().ok();
+        if host_pid_ns.is_some() && host_pid_ns != Some(target_pid_ns) {
+            scan_proc_for_ns("pid", target_pid_ns, &mut found);
         }
     }
 
@@ -159,6 +177,24 @@ pub fn read_mount_flags(path: &Path) -> SysResult<libc::c_ulong> {
     Ok(vfs.f_flag & PRESERVED_MOUNT_FLAGS)
 }
 
+/// Returns the calling process's current supplementary group IDs via `getgroups(2)`, excluding GID `0`.
+#[must_use]
+pub fn current_supplementary_gids() -> Vec<u32> {
+    // SAFETY: `getgroups(0, NULL)` queries the supplementary group count without writing memory.
+    let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut gids = vec![0 as libc::gid_t; count as usize];
+    // SAFETY: `gids` has exact length `count` matching the queried supplementary group count.
+    let actual = unsafe { libc::getgroups(count, gids.as_mut_ptr()) };
+    if actual <= 0 {
+        return Vec::new();
+    }
+    gids.truncate(actual as usize);
+    gids.into_iter().filter(|&g| g != 0).collect()
+}
+
 /// Parses a NUL-delimited `/proc/<pid>/environ` byte buffer into `(KEY, VALUE)` pairs.
 #[must_use]
 pub fn parse_proc_environ(raw: &[u8]) -> Vec<(String, String)> {
@@ -179,7 +215,7 @@ pub fn parse_proc_environ(raw: &[u8]) -> Vec<(String, String)> {
     pairs
 }
 
-fn scan_proc_for_mnt_ns(target_ns: u64, out: &mut BTreeSet<u32>) {
+fn scan_proc_for_ns(kind: &str, target_ns: u64, out: &mut BTreeSet<u32>) {
     let Ok(entries) = fs::read_dir("/proc") else {
         return;
     };
@@ -194,7 +230,7 @@ fn scan_proc_for_mnt_ns(target_ns: u64, out: &mut BTreeSet<u32>) {
         if pid <= 1 {
             continue;
         }
-        if let Ok(ns) = namespace::read_ns_inode(pid, "mnt")
+        if let Ok(ns) = namespace::read_ns_inode(pid, kind)
             && ns == target_ns
         {
             out.insert(pid);
@@ -243,5 +279,11 @@ mod tests {
                 ("PATH".to_owned(), "/system/bin".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn current_supplementary_gids_excludes_root_gid() {
+        let gids = current_supplementary_gids();
+        assert!(!gids.contains(&0));
     }
 }

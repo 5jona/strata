@@ -1,4 +1,4 @@
-// In-page L1 WebView DOM health audit executed via CDP Runtime.evaluate.
+// In-page WebView DOM health audit executed via CDP Runtime.evaluate.
 (() => {
   const vw = window.innerWidth || document.documentElement.clientWidth || 0;
   const vh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -18,8 +18,8 @@
   const shortSelector = (el) => {
     let s = el.tagName.toLowerCase();
     if (el.id) s += `#${el.id}`;
-    const dp = el.getAttribute && el.getAttribute('data-pochita');
-    if (dp) s += `[data-pochita="${dp}"]`;
+    const dp = el.getAttribute && el.getAttribute('data-gk');
+    if (dp) s += `[data-gk="${dp}"]`;
     if (typeof el.className === 'string' && el.className.trim()) {
       const cls = el.className.trim().split(/\s+/).slice(0, 2).join('.');
       if (cls) s += `.${cls}`;
@@ -176,8 +176,8 @@
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? r : null;
   };
-  const toastRect = isRectVisible(document.querySelector('[data-pochita="toast-viewport"]'));
-  const bottomRect = isRectVisible(document.querySelector('[data-pochita="app-shell-bottom"]'));
+  const toastRect = isRectVisible(document.querySelector('[data-gk="toast-viewport"]'));
+  const bottomRect = isRectVisible(document.querySelector('[data-gk="app-shell-bottom"]'));
   const toastBottomOverlap = Boolean(
     toastRect &&
       bottomRect &&

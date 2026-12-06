@@ -9,7 +9,6 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use strata_protocol::constants::DEFAULT_CONTAINER_WORKDIR;
 use strata_protocol::rpc::{
     TaskCancelParams, TaskLogsParams, TaskLogsResult, TaskOutputPayload, TaskRunParams,
     TaskRunResult, TaskStream, TaskSummary,
@@ -89,19 +88,28 @@ impl TaskRunner {
             .running_target(params.container.as_deref())
             .await?;
 
+        let target_user = params
+            .user
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&cfg.default_user)
+            .to_owned();
         let spec = EnterSpec {
             container_id: container_id.clone(),
             ns_pid,
             cap_profile: cfg.cap_profile(),
+            init_mode: cfg.init_mode,
+            in_user_ns: !cfg.host_runtime,
+            user: Some(target_user),
             command: params.command.clone(),
-            workdir: params
-                .cwd
-                .clone()
-                .or_else(|| Some(DEFAULT_CONTAINER_WORKDIR.to_owned())),
+            workdir: params.cwd.clone(),
             term: Some("dumb".to_owned()),
             env: options.env,
             pty_ctty: false,
             new_session: false,
+            pty_cols: None,
+            pty_rows: None,
         };
 
         let spec_fd = spec_pipe::create_spec_pipe(&spec)?;

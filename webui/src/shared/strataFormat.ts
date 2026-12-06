@@ -80,9 +80,10 @@ export function formatUptime(uptimeMs: number): string {
 }
 
 /** Builds a ready-to-copy SSH CLI command for connecting to a container. */
-export function buildSshCommand(snapshot: ContainerStatusSnapshot): string {
+export function buildSshCommand(snapshot: ContainerStatusSnapshot, user?: string): string {
   const host = snapshot.primaryIpv4 || '127.0.0.1';
-  return `ssh -p ${snapshot.sshPort} root@${host}`;
+  const loginUser = user || 'root';
+  return `ssh -p ${snapshot.sshPort} ${loginUser}@${host}`;
 }
 
 /** Wraps a user command string into an argv array for shell or Python execution. */
@@ -167,10 +168,16 @@ export function formatMaintenanceToast(
 }
 
 const CONTAINER_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/;
+const DEFAULT_USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 
 /** Validates whether a container identifier matches Strata naming rules. */
 export function isValidContainerId(id: string): boolean {
   return CONTAINER_ID_RE.test(id);
+}
+
+/** Validates whether a container default login username matches POSIX rules. */
+export function isValidDefaultUser(user: string): boolean {
+  return DEFAULT_USER_RE.test(user);
 }
 
 /** Parses and validates a container disk image size in GiB (`1`–`512`). */
@@ -196,7 +203,7 @@ export function suggestNextContainerId(containers: readonly ContainerStatusSnaps
   return `c${index}`;
 }
 
-/** Suggests the next available Dropbear SSH port avoiding ports already assigned to containers. */
+/** Suggests the next available SSH port avoiding ports already assigned to containers. */
 export function suggestNextSshPort(containers: readonly ContainerStatusSnapshot[]): number {
   const occupied = new Set(
     containers.map((c) => c.sshPort).filter((p) => Number.isSafeInteger(p) && p > 0),

@@ -1,4 +1,4 @@
-//! L4 atomic single-shot observe step: mark -> action -> settle -> concurrent signal collection.
+//! Atomic single-shot observe step: mark -> action -> settle -> concurrent signal collection.
 
 mod actions;
 mod gesture_spec;
@@ -22,7 +22,7 @@ const STRATA_BIN: &str = "/data/adb/ksu/bin/strata";
 const MAX_WAIT_TEXT_MS: u64 = 5_000;
 const WAIT_TEXT_POLL_MS: u64 = 200;
 
-/// Parameters for an atomic L4 observe step.
+/// Parameters for an atomic observe step.
 #[derive(Debug, Clone)]
 pub(crate) struct ObserveOpts {
     pub(crate) action_rpc: Option<(String, String)>,
@@ -169,7 +169,7 @@ async fn poll_wait_for_text(target: &str, max_wait_ms: u64) -> (bool, u64) {
     }
 }
 
-/// Runs an atomic L4 observation step with parallel post-settle evidence collection.
+/// Runs an atomic observation step with parallel post-settle evidence collection.
 pub(crate) async fn run_observe(opts: &ObserveOpts) -> Value {
     let t0 = Instant::now();
     let auto_pkg = opts.package.is_empty() || opts.package == "auto";

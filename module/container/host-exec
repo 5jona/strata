@@ -11,6 +11,10 @@ if [ "$#" -eq 0 ]; then
     exit 2
 fi
 
+if [ -S /run/strata/bridge/host-exec.sock ]; then
+    exec /usr/local/bin/strata-debug host-exec --socket /run/strata/bridge/host-exec.sock -- "$@"
+fi
+
 HOST_ENV_FILE="${STRATA_HOST_ENV_FILE:-/run/strata/host.env}"
 CALLER_TERM="${TERM:-xterm-256color}"
 
@@ -18,9 +22,9 @@ HOST_CGROUP_EXEC='PATH="/system/bin:${PATH:-/usr/bin:/bin}"; if [ -w /sys/fs/cgr
 
 run_nsenter() {
     if [ -e /proc/1/ns/time ] && [ -e /proc/self/ns/time ]; then
-        exec nsenter -t 1 -m -u -C -T -r -w -- /system/bin/sh -c "$HOST_CGROUP_EXEC" host-exec "$@"
+        exec /system/bin/nsenter -t 1 -m -u -C -T -r -w -- /system/bin/sh -c "$HOST_CGROUP_EXEC" host-exec "$@"
     fi
-    exec nsenter -t 1 -m -u -C -r -w -- /system/bin/sh -c "$HOST_CGROUP_EXEC" host-exec "$@"
+    exec /system/bin/nsenter -t 1 -m -u -C -r -w -- /system/bin/sh -c "$HOST_CGROUP_EXEC" host-exec "$@"
 }
 
 if [ -r "$HOST_ENV_FILE" ]; then

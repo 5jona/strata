@@ -13,8 +13,8 @@ pub mod tools;
 pub use capabilities::{CapMask, CapProfile};
 pub use config::{
     BindMount, ConfigValidationError, ContainerConfig, ContainerServiceRuntime,
-    ContainerServiceSpec, ServiceRestartPolicy, ServiceStatus, SideVeilBridgeConfig, SshConfig,
-    StrataConfig, WebConsoleConfig, validate_container_id,
+    ContainerServiceSpec, InitMode, ServiceRestartPolicy, ServiceStatus, SideVeilBridgeConfig,
+    SshConfig, StrataConfig, WebConsoleConfig, validate_container_id,
 };
 pub use rpc::{EventEnvelope, RpcError, RpcRequest, RpcResponse};
 pub use state::{

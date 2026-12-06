@@ -10,12 +10,20 @@ export const STRATA_PROTOCOL = {
   SIDEVEIL_PLUGIN_ID: 'strata.manager',
   /** Configuration schema version. */
   CONFIG_SCHEMA_VERSION: 1,
-  /** Default Dropbear SSH listen address. */
+  /** Default SSH listen address. */
   DEFAULT_SSH_LISTEN_ADDR: '0.0.0.0',
-  /** Default Dropbear SSH listen port. */
+  /** Default SSH listen port. */
   DEFAULT_SSH_PORT: 2222,
-  /** Default Dropbear keepalive interval in seconds. */
+  /** Default SSH keepalive interval in seconds. */
   DEFAULT_SSH_KEEPALIVE_SECS: 60,
+  /** Default non-root login user inside Strata containers. */
+  DEFAULT_CONTAINER_USER: 'ubuntu',
+  /** Fallback container user when defaultUser is absent. */
+  FALLBACK_CONTAINER_USER: 'root',
+  /** Default starting host UID/GID for first container USER_NS mapping. */
+  DEFAULT_UID_MAP_START: 200000,
+  /** Default subordinate UID/GID count mapped into each container USER_NS. */
+  DEFAULT_UID_MAP_COUNT: 65536,
   /** Default container init oom_score_adj. */
   DEFAULT_OOM_SCORE_ADJ: -300,
   /** Maximum log file size before rotation (256 KiB). */
@@ -34,10 +42,8 @@ export const STRATA_PROTOCOL = {
   DEFAULT_DISTRO_MIRROR_OFFICIAL: 'https://images.linuxcontainers.org',
   /** Canonical in-container directory and env layout schema version. */
   CONTAINER_LAYOUT_SCHEMA_VERSION: 2,
-  /** Unified container PATH prioritizing user-installed runtimes with legacy /opt/strata fallback. */
-  DEFAULT_CONTAINER_PATH: '/root/.local/share/mise/shims:/root/.local/bin:/root/.cargo/bin:/opt/strata/mise/shims:/opt/strata/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-  /** Canonical default working directory inside Strata containers. */
-  DEFAULT_CONTAINER_WORKDIR: '/workspace',
+  /** Unified baseline container PATH with /opt/strata and standard system directories. */
+  DEFAULT_CONTAINER_PATH: '/opt/strata/mise/shims:/opt/strata/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
 } as const;
 
 /** Canonical Android host and in-container runtime paths. */
@@ -51,10 +57,11 @@ export const STRATA_PATHS = {
   DEFAULT_WEB_TOKEN_PATH: '/data/adb/strata/run/web.token',
   DEFAULT_CONTAINERS_ROOT: '/data/local/strata/containers',
   DEFAULT_BACKUP_DIR: '/data/local/strata/backups',
+  DEFAULT_BRIDGE_DIR: '/data/adb/strata/run/bridge',
   CONTAINER_RUN_DIR: '/run/strata',
+  CONTAINER_BRIDGE_DIR: '/run/strata/bridge',
+  CONTAINER_HOST_EXEC_SOCK: '/run/strata/bridge/host-exec.sock',
   CONTAINER_HOST_ENV_PATH: '/run/strata/host.env',
-  CONTAINER_DROPBEAR_PID_PATH: '/run/strata/dropbear.pid',
-  CONTAINER_WORKSPACE_DIR: '/workspace',
   CONTAINER_OPT_ROOT: '/opt/strata',
   CONTAINER_OPT_BIN_DIR: '/opt/strata/bin',
   CONTAINER_MISE_DATA_DIR: '/opt/strata/mise',
@@ -75,8 +82,8 @@ export const STRATA_PATHS = {
   CGROUP_V2_NAMESPACE: 'strata',
 } as const;
 
-/** Canonical read-only L5 kernel diagnostic bind mount paths. */
-export const L5_DIAG_PATHS = {
+/** Canonical read-only kernel diagnostic bind mount paths. */
+export const KERNEL_DIAG_PATHS = {
   PSTORE: '/sys/fs/pstore',
   TRACING: '/sys/kernel/tracing',
   BPF: '/sys/fs/bpf',

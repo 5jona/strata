@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Idempotent bootstrapper for deploying Strata + Ubuntu 24.04 ARM64 container +
-# Dropbear SSH + host-exec + strata-debug + uinput/L5 diagnostics onto any
+# Dropbear SSH + host-exec + strata-debug + uinput/kernel diagnostics onto any
 # KernelSU-rooted Android device over ADB.
 #
 
@@ -42,8 +42,8 @@ Options:
   --skip-build            Skip scripts/build.sh and use existing out/strata.zip
   --skip-module-install   Skip module build/install (resume container setup after reboot)
   --no-reboot-wait        Exit 0 with instructions if KernelSU staged modules_update
-  --enable-debug-mounts   Enable uinput char dev and L5 diagnostics mounts (default: on)
-  --disable-debug-mounts  Disable automatic uinput/L5 diagnostics mount configuration
+  --enable-debug-mounts   Enable uinput char dev and kernel diagnostic mounts (default: on)
+  --disable-debug-mounts  Disable automatic uinput/kernel diagnostic mount configuration
   --debug-profile         Install extra debug packages in setup-container.sh
   -h, --help              Show this help message
 EOF
@@ -264,9 +264,9 @@ start_daemon_and_configure() {
     ensure_container_registered
     adb_su "${REMOTE_MOD_DIR}/bin/strata -c ${CONTAINER_ID} config set-port ${SSH_PORT}"
     if [ "${ENABLE_DEBUG_MOUNTS}" -eq 1 ]; then
-        echo "[*] Enabling uinput char device and L5 diagnostics read-only mounts..."
+        echo "[*] Enabling uinput char device and kernel diagnostic read-only mounts..."
         adb_su "${REMOTE_MOD_DIR}/bin/strata -c ${CONTAINER_ID} config set-char-devs uinput"
-        adb_su "${REMOTE_MOD_DIR}/bin/strata -c ${CONTAINER_ID} config set-l5-diag on"
+        adb_su "${REMOTE_MOD_DIR}/bin/strata -c ${CONTAINER_ID} config set-kernel-diag on"
     fi
     echo "[*] Restarting Strata container '${CONTAINER_ID}' to apply configuration..."
     adb_su "${REMOTE_MOD_DIR}/bin/strata -c ${CONTAINER_ID} stop >/dev/null 2>&1 || true; ${REMOTE_MOD_DIR}/bin/strata -c ${CONTAINER_ID} start"

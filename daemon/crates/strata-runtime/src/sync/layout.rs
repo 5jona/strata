@@ -1,6 +1,5 @@
 //! Idempotent synchronization of Strata's container directory layout,
-//! standard-XDG environment profiles (`/etc/profile.d/strata-env.sh`, `/etc/environment`),
-//! Zsh/Fish environment hooks, ColorOS APT sandbox drop-in, and `/etc/strata/layout.json`.
+//! dynamic user-preserving XDG environment profiles, Zsh/Fish hooks, and `/etc/strata/layout.json`.
 
 use std::path::Path;
 
@@ -8,7 +7,7 @@ use serde_json::json;
 use strata_protocol::constants::{
     CANONICAL_CONTAINER_ENV, CONTAINER_ETC_ENVIRONMENT_PATH, CONTAINER_LAYOUT_PATH,
     CONTAINER_LAYOUT_SCHEMA_VERSION, CONTAINER_PROFILE_ENV_PATH, CONTAINER_STRATA_ETC_DIR,
-    CONTAINER_WORKSPACE_DIR, DEFAULT_CONTAINER_PATH,
+    DEFAULT_CONTAINER_PATH,
 };
 use strata_sys::rootfs_io::RootDir;
 
@@ -19,12 +18,10 @@ const STRATA_PROFILE_BLOCK_END: &str = "# <<< strata-env <<<";
 const CONTAINER_ZSH_ENV_PATH: &str = "/etc/strata/env.zsh";
 const CONTAINER_FISH_ENV_REL: &str = "etc/fish/conf.d/00-strata-env.fish";
 
-/// Synchronizes baseline directories, standard-XDG `/etc/profile.d/strata-env.sh`,
-/// `/etc/environment`, shell startup hooks (Bash/Zsh/Fish), `/etc/strata/layout.json`,
-/// and ColorOS `99strata-sandbox` without forcing `MISE_*` or `UV_*` directory overrides.
+/// Synchronizes baseline directories, dynamic-user XDG `/etc/profile.d/strata-env.sh`,
+/// `/etc/environment`, shell startup hooks (Bash/Zsh/Fish), and `/etc/strata/layout.json`.
 pub(crate) fn sync_container_layout(root: &RootDir) -> RuntimeResult<()> {
     for (rel, mode) in [
-        ("workspace", 0o755),
         ("etc/strata", 0o755),
         ("etc/strata/mise", 0o755),
         ("etc/profile.d", 0o755),
@@ -39,6 +36,9 @@ pub(crate) fn sync_container_layout(root: &RootDir) -> RuntimeResult<()> {
         root.ensure_dir(Path::new(rel), mode)
             .map_err(RuntimeError::from_sys)?;
     }
+
+    // Remove legacy 99strata-sandbox drop-in if present on older rootfs images.
+    let _ = root.remove_file(Path::new("etc/apt/apt.conf.d/99strata-sandbox"));
 
     let profile_script = render_profile_env_script();
     root.sync_bytes_if_changed(
@@ -60,7 +60,6 @@ pub(crate) fn sync_container_layout(root: &RootDir) -> RuntimeResult<()> {
     ensure_profile_hook(root, Path::new("etc/bash.bashrc"))?;
     ensure_profile_hook(root, Path::new("root/.bashrc"))?;
 
-    // Sync Zsh environment helper and attach non-invasively when Zsh config dir exists.
     let zsh_env = render_zsh_env_script();
     root.sync_bytes_if_changed(
         zsh_env.as_bytes(),
@@ -72,7 +71,6 @@ pub(crate) fn sync_container_layout(root: &RootDir) -> RuntimeResult<()> {
         ensure_zsh_hook(root, Path::new("etc/zsh/zshenv"))?;
     }
 
-    // Sync Fish conf.d snippet when Fish is installed in the container.
     if root.is_dir(Path::new("etc/fish")) {
         root.ensure_dir(Path::new("etc/fish/conf.d"), 0o755)
             .map_err(RuntimeError::from_sys)?;
@@ -93,33 +91,29 @@ pub(crate) fn sync_container_layout(root: &RootDir) -> RuntimeResult<()> {
     )
     .map_err(RuntimeError::from_sys)?;
 
-    // Keep APT sandbox root drop-in synced for Debian/Ubuntu rootfs (required on Android paranoid_network).
-    if root.is_dir(Path::new("etc/apt/apt.conf.d")) {
-        root.sync_bytes_if_changed(
-            b"APT::Sandbox::User \"root\";\n",
-            Path::new("etc/apt/apt.conf.d/99strata-sandbox"),
-            0o644,
-        )
-        .map_err(RuntimeError::from_sys)?;
-    }
-
     Ok(())
 }
 
-/// Renders `/etc/profile.d/strata-env.sh` (POSIX sh + Bash interactive `mise activate`).
-/// Preserves user XDG defaults without overriding `MISE_*` or `UV_*` directories.
+/// Renders `/etc/profile.d/strata-env.sh` preserving caller `$USER`/`$HOME` and deriving `XDG_*` from `${HOME}`.
 #[must_use]
 pub fn render_profile_env_script() -> String {
     let mut out = String::from("# Strata managed container environment (do not edit manually)\n");
+    out.push_str("export HOME=\"${HOME:-/root}\"\n");
+    out.push_str("export USER=\"${USER:-$(id -un 2>/dev/null || echo root)}\"\n");
+    out.push_str("export LOGNAME=\"${LOGNAME:-${USER}}\"\n");
     for (key, val) in CANONICAL_CONTAINER_ENV {
         if key == "PATH" {
             continue;
         }
         out.push_str(&format!("export {key}=\"{val}\"\n"));
     }
+    out.push_str("export XDG_CONFIG_HOME=\"${XDG_CONFIG_HOME:-${HOME}/.config}\"\n");
+    out.push_str("export XDG_DATA_HOME=\"${XDG_DATA_HOME:-${HOME}/.local/share}\"\n");
+    out.push_str("export XDG_CACHE_HOME=\"${XDG_CACHE_HOME:-${HOME}/.cache}\"\n");
+    out.push_str("export XDG_STATE_HOME=\"${XDG_STATE_HOME:-${HOME}/.local/state}\"\n");
     out.push_str("export BASH_ENV=\"/etc/profile.d/strata-env.sh\"\n");
     out.push_str(&format!(
-        "case \":${{PATH:-}}:\" in\n  *\":/root/.local/bin:\"*) ;;\n  *) export PATH=\"{DEFAULT_CONTAINER_PATH}:${{PATH:-}}\" ;;\nesac\n"
+        "case \":${{PATH:-}}:\" in\n  *\":${{HOME}}/.local/bin:\"*) ;;\n  *) export PATH=\"${{HOME}}/.local/share/mise/shims:${{HOME}}/.local/bin:${{HOME}}/.cargo/bin:{DEFAULT_CONTAINER_PATH}:${{PATH:-}}\" ;;\nesac\n"
     ));
     out.push_str(
         "if [ -r /etc/strata/mise/mirrors.env ]; then\n  . /etc/strata/mise/mirrors.env\nfi\n",
@@ -133,19 +127,20 @@ pub fn render_profile_env_script() -> String {
     out
 }
 
-/// Renders `/etc/strata/env.zsh` for Zsh sessions (PATH, mirrors/secrets, optional `mise activate`).
+/// Renders `/etc/strata/env.zsh` for Zsh sessions preserving `$HOME` and deriving `XDG_*` dynamically.
 #[must_use]
 pub fn render_zsh_env_script() -> String {
     format!(
         "# Strata Zsh environment helper (do not edit manually)\n\
+export HOME=\"${{HOME:-/root}}\"\n\
 export COLORTERM=\"truecolor\"\n\
-export XDG_CONFIG_HOME=\"${{XDG_CONFIG_HOME:-/root/.config}}\"\n\
-export XDG_DATA_HOME=\"${{XDG_DATA_HOME:-/root/.local/share}}\"\n\
-export XDG_CACHE_HOME=\"${{XDG_CACHE_HOME:-/root/.cache}}\"\n\
-export XDG_STATE_HOME=\"${{XDG_STATE_HOME:-/root/.local/state}}\"\n\
+export XDG_CONFIG_HOME=\"${{XDG_CONFIG_HOME:-${{HOME}}/.config}}\"\n\
+export XDG_DATA_HOME=\"${{XDG_DATA_HOME:-${{HOME}}/.local/share}}\"\n\
+export XDG_CACHE_HOME=\"${{XDG_CACHE_HOME:-${{HOME}}/.cache}}\"\n\
+export XDG_STATE_HOME=\"${{XDG_STATE_HOME:-${{HOME}}/.local/state}}\"\n\
 case \":${{PATH:-}}:\" in\n\
-  *\":/root/.local/bin:\"*) ;;\n\
-  *) export PATH=\"{DEFAULT_CONTAINER_PATH}:${{PATH:-}}\" ;;\n\
+  *\":${{HOME}}/.local/bin:\"*) ;;\n\
+  *) export PATH=\"${{HOME}}/.local/share/mise/shims:${{HOME}}/.local/bin:${{HOME}}/.cargo/bin:{DEFAULT_CONTAINER_PATH}:${{PATH:-}}\" ;;\n\
 esac\n\
 [ -r /etc/strata/mise/mirrors.env ] && source /etc/strata/mise/mirrors.env\n\
 [ -r /etc/strata/mise/secrets.env ] && source /etc/strata/mise/secrets.env\n\
@@ -155,17 +150,17 @@ fi\n"
     )
 }
 
-/// Renders `/etc/fish/conf.d/00-strata-env.fish` for Fish sessions.
+/// Renders `/etc/fish/conf.d/00-strata-env.fish` for Fish sessions using `$HOME`.
 #[must_use]
 pub fn render_fish_env_script() -> String {
     "\
 # Strata Fish environment helper (do not edit manually)
 set -gx COLORTERM truecolor
-set -q XDG_CONFIG_HOME; or set -gx XDG_CONFIG_HOME /root/.config
-set -q XDG_DATA_HOME; or set -gx XDG_DATA_HOME /root/.local/share
-set -q XDG_CACHE_HOME; or set -gx XDG_CACHE_HOME /root/.cache
-set -q XDG_STATE_HOME; or set -gx XDG_STATE_HOME /root/.local/state
-for p in /root/.local/share/mise/shims /root/.local/bin /root/.cargo/bin /opt/strata/mise/shims /opt/strata/bin /usr/local/bin
+set -q XDG_CONFIG_HOME; or set -gx XDG_CONFIG_HOME $HOME/.config
+set -q XDG_DATA_HOME; or set -gx XDG_DATA_HOME $HOME/.local/share
+set -q XDG_CACHE_HOME; or set -gx XDG_CACHE_HOME $HOME/.cache
+set -q XDG_STATE_HOME; or set -gx XDG_STATE_HOME $HOME/.local/state
+for p in $HOME/.local/share/mise/shims $HOME/.local/bin $HOME/.cargo/bin /opt/strata/mise/shims /opt/strata/bin /usr/local/bin
     if test -d $p
         fish_add_path -g $p
     end
@@ -177,7 +172,7 @@ end
     .to_owned()
 }
 
-/// Renders `/etc/environment` containing canonical container environment assignments.
+/// Renders `/etc/environment` containing user-agnostic canonical container environment assignments.
 #[must_use]
 pub fn render_etc_environment() -> String {
     let mut out = String::new();
@@ -194,7 +189,6 @@ pub fn render_layout_json() -> String {
     let payload = json!({
         "schemaVersion": CONTAINER_LAYOUT_SCHEMA_VERSION,
         "xdgStandard": true,
-        "workspaceDir": CONTAINER_WORKSPACE_DIR,
         "etcDir": CONTAINER_STRATA_ETC_DIR,
         "profileEnv": CONTAINER_PROFILE_ENV_PATH,
         "zshEnv": CONTAINER_ZSH_ENV_PATH,
@@ -269,19 +263,25 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn syncs_xdg_layout_without_forcing_mise_or_uv_overrides() {
+    fn syncs_dynamic_xdg_layout_without_hardcoding_root_or_99strata_sandbox() {
         let base = std::env::temp_dir().join(format!("strata-layout-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("root")).expect("create root home");
         fs::create_dir_all(base.join("etc/zsh")).expect("create etc/zsh");
         fs::create_dir_all(base.join("etc/fish")).expect("create etc/fish");
+        fs::create_dir_all(base.join("etc/apt/apt.conf.d")).expect("create apt conf");
+        fs::write(
+            base.join("etc/apt/apt.conf.d/99strata-sandbox"),
+            "APT::Sandbox::User \"root\";\n",
+        )
+        .expect("seed legacy sandbox");
         fs::write(base.join("root/.bashrc"), "# existing bashrc\n").expect("seed bashrc");
 
         let root = RootDir::open(&base).expect("open root");
         sync_container_layout(&root).expect("first sync");
         sync_container_layout(&root).expect("second sync");
 
-        assert!(base.join("workspace").is_dir());
+        assert!(!base.join("workspace").exists());
         assert!(base.join("root/.local/bin").is_dir());
         assert!(base.join("etc/profile.d/strata-env.sh").is_file());
         assert!(base.join("etc/strata/env.zsh").is_file());
@@ -289,7 +289,7 @@ mod tests {
         assert!(base.join("etc/fish/conf.d/00-strata-env.fish").is_file());
         assert!(base.join("etc/environment").is_file());
         assert!(base.join("etc/strata/layout.json").is_file());
-        assert!(!base.join("etc/strata/mise/config.toml").exists());
+        assert!(!base.join("etc/apt/apt.conf.d/99strata-sandbox").exists());
 
         let bashrc = fs::read_to_string(base.join("root/.bashrc")).expect("read bashrc");
         assert!(bashrc.contains("# existing bashrc"));
@@ -298,14 +298,14 @@ mod tests {
         let profile_env =
             fs::read_to_string(base.join("etc/profile.d/strata-env.sh")).expect("read profile env");
         assert!(profile_env.contains("export COLORTERM=\"truecolor\""));
+        assert!(profile_env.contains("${HOME}/.config"));
         assert!(profile_env.contains("command -v mise"));
         assert!(!profile_env.contains("MISE_DATA_DIR"));
         assert!(!profile_env.contains("UV_TOOL_BIN_DIR"));
 
         let etc_env = fs::read_to_string(base.join("etc/environment")).expect("read etc/env");
-        assert!(etc_env.contains("XDG_CONFIG_HOME=\"/root/.config\""));
+        assert!(!etc_env.contains("HOME=\"/root\""));
         assert!(etc_env.contains("COLORTERM=\"truecolor\""));
-        assert!(!etc_env.contains("MISE_GLOBAL_CONFIG_FILE"));
 
         let _ = fs::remove_dir_all(&base);
     }

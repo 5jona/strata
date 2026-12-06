@@ -12,8 +12,17 @@ import {
 import { createMockKsuStrataTransport } from '../src/ksu/mockKsuTransport.ts';
 import { STRATA_MANIFEST } from '../src/manifest.ts';
 import { createMockStrataTransport } from '../src/plugin/mockStrataBridge.ts';
-import { hasL5DiagMounts, isL5DiagMount, toggleL5DiagMounts } from '../src/shared/passthrough.ts';
-import { L5_DIAG_MOUNTS, L5_DIAG_PATHS, STRATA_EVENTS, STRATA_METHODS } from '../src/types.ts';
+import {
+  hasKernelDiagMounts,
+  isKernelDiagMount,
+  toggleKernelDiagMounts,
+} from '../src/shared/passthrough.ts';
+import {
+  KERNEL_DIAG_MOUNTS,
+  KERNEL_DIAG_PATHS,
+  STRATA_EVENTS,
+  STRATA_METHODS,
+} from '../src/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -149,7 +158,7 @@ test('mockStrataBridge RPC responses and pushed events conform to generated JSON
       hostname: 'strata-ci',
       imagePath: '/data/local/strata/containers/main/rootfs.img',
       mountDir: '/data/local/strata/containers/main/mnt',
-      extraMounts: [...L5_DIAG_MOUNTS],
+      extraMounts: [...KERNEL_DIAG_MOUNTS],
     }),
     'ContainerConfigResult',
     'container.configPatch',
@@ -277,38 +286,38 @@ test('mockStrataBridge RPC responses and pushed events conform to generated JSON
   }
 });
 
-test('L5_DIAG_MOUNTS passthrough matching aligns between passthrough.ts and Rust strata-ctl', () => {
+test('KERNEL_DIAG_MOUNTS passthrough matching aligns between passthrough.ts and Rust strata-ctl', () => {
   const rustCtlPath = path.join(REPO_ROOT, 'daemon/crates/strata-ctl/src/commands/config.rs');
   const rustCtlSource = fs.readFileSync(rustCtlPath, 'utf8');
   assert.match(
     rustCtlSource,
-    /!L5_DIAG_MOUNT_PATHS\.contains\(&bm\.container_path\.as_str\(\)\)/,
-    'Rust strata-ctl merge_l5_diag_mounts must filter by container_path against L5_DIAG_MOUNT_PATHS',
+    /!KERNEL_DIAG_MOUNT_PATHS\.contains\(&bm\.container_path\.as_str\(\)\)/,
+    'Rust strata-ctl merge_kernel_diag_mounts must filter by container_path against KERNEL_DIAG_MOUNT_PATHS',
   );
 
-  const expectedPaths = Object.values(L5_DIAG_PATHS);
+  const expectedPaths = Object.values(KERNEL_DIAG_PATHS);
   assert.deepEqual(
-    L5_DIAG_MOUNTS.map((m) => [m.hostPath, m.containerPath, m.readOnly]),
+    KERNEL_DIAG_MOUNTS.map((m) => [m.hostPath, m.containerPath, m.readOnly]),
     expectedPaths.map((p) => [p, p, true]),
   );
 
-  // An alternate hostPath targeting a canonical L5 containerPath must be treated as an L5 mount
+  // An alternate hostPath targeting a canonical kernel diagnostic containerPath must be treated as a diagnostic mount
   // (matching Rust strata-ctl container_path filtering) so toggling never produces duplicates.
   const overridden = {
     hostPath: '/tmp/custom-pstore',
-    containerPath: L5_DIAG_PATHS.PSTORE,
+    containerPath: KERNEL_DIAG_PATHS.PSTORE,
     readOnly: false,
   };
   const custom = { hostPath: '/data/local/tmp/work', containerPath: '/mnt/work', readOnly: false };
-  assert.equal(isL5DiagMount(overridden), true);
-  assert.equal(hasL5DiagMounts([overridden, custom]), false);
+  assert.equal(isKernelDiagMount(overridden), true);
+  assert.equal(hasKernelDiagMounts([overridden, custom]), false);
 
-  const enabled = toggleL5DiagMounts([overridden, custom], true);
-  assert.equal(enabled.length, 1 + L5_DIAG_MOUNTS.length);
+  const enabled = toggleKernelDiagMounts([overridden, custom], true);
+  assert.equal(enabled.length, 1 + KERNEL_DIAG_MOUNTS.length);
   assert.deepEqual(enabled[0], custom);
-  assert.equal(hasL5DiagMounts(enabled), true);
+  assert.equal(hasKernelDiagMounts(enabled), true);
 
-  const disabled = toggleL5DiagMounts(enabled, false);
+  const disabled = toggleKernelDiagMounts(enabled, false);
   assert.deepEqual(disabled, [custom]);
 });
 

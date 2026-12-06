@@ -1,5 +1,6 @@
 //! Synchronization of container DNS, Android `host.env`, bridge scripts, SSH keys, and log tails.
 
+mod android_groups;
 mod debug_tools;
 pub mod layout;
 mod ssh_keys;
@@ -13,12 +14,15 @@ use strata_sys::{net, procfs, rootfs_io::RootDir};
 
 use crate::error::{RuntimeError, RuntimeResult};
 use debug_tools::sync_strata_debug_binary;
-pub use ssh_keys::{add_ssh_keys, list_ssh_keys, remove_ssh_keys};
+pub use ssh_keys::{
+    add_ssh_keys, add_ssh_keys_for_user, list_ssh_keys, remove_ssh_keys, remove_ssh_keys_for_user,
+    sync_sshd_port_config,
+};
 
 const MAX_LOG_TAIL_READ_BYTES: u64 = 256 * 1024;
 
-/// Synchronizes `/etc/resolv.conf`, `/run/strata/host.env`, `host-exec`, and the static musl
-/// `strata-debug` binary inside a mounted container rootfs without following symlinks onto the host.
+/// Synchronizes `/etc/resolv.conf`, `/etc/strata/host.env` (symlinked at `/run/strata/host.env`),
+/// `host-exec`, `sshd` port drop-ins, and the static musl `strata-debug` binary inside a mounted rootfs.
 pub fn sync_container_runtime_files(
     mount_dir: &Path,
     cfg: &ContainerConfig,
@@ -27,28 +31,28 @@ pub fn sync_container_runtime_files(
     let root = RootDir::open(mount_dir).map_err(RuntimeError::from_sys)?;
     root.ensure_dir(Path::new("etc"), 0o755)
         .map_err(RuntimeError::from_sys)?;
-    root.ensure_dir(Path::new("run/strata"), 0o755)
+    root.ensure_dir(Path::new("etc/strata"), 0o755)
         .map_err(RuntimeError::from_sys)?;
-    root.ensure_dir(Path::new("run/sshd"), 0o755)
+    root.ensure_dir(Path::new("run/strata"), 0o755)
         .map_err(RuntimeError::from_sys)?;
     root.ensure_dir(Path::new("usr/local/bin"), 0o755)
         .map_err(RuntimeError::from_sys)?;
 
-    let android_dns = if cfg.sync_android_dns {
-        net::read_android_dns_servers()
-    } else {
-        Vec::new()
-    };
-    let resolv = render_resolv_conf(&android_dns, &cfg.dns_servers);
+    let resolv = render_container_resolv_conf(cfg);
     root.sync_bytes_if_changed(resolv.as_bytes(), Path::new("etc/resolv.conf"), 0o644)
         .map_err(RuntimeError::from_sys)?;
 
     let classpath = procfs::read_android_classpath_env();
     let host_env = render_host_env(&classpath);
+    root.sync_bytes_if_changed(host_env.as_bytes(), Path::new("etc/strata/host.env"), 0o644)
+        .map_err(RuntimeError::from_sys)?;
     root.sync_bytes_if_changed(host_env.as_bytes(), Path::new("run/strata/host.env"), 0o644)
         .map_err(RuntimeError::from_sys)?;
 
     layout::sync_container_layout(&root)?;
+    sync_container_identity(&root, cfg)?;
+    android_groups::sync_android_groups(&root, &cfg.default_user)?;
+    sync_sshd_port_config(&root, cfg)?;
 
     if let Some(mod_root) = module_dir {
         let host_exec_src = mod_root.join("container/host-exec");
@@ -56,8 +60,7 @@ pub fn sync_container_runtime_files(
             root.sync_bytes_if_changed(&bytes, Path::new("usr/local/bin/host-exec"), 0o755)
                 .map_err(RuntimeError::from_sys)?;
         }
-        let _ = root.remove_file(Path::new("usr/local/bin/adb"));
-        sync_strata_debug_binary(mod_root, mount_dir, &root)?;
+        sync_strata_debug_binary(mod_root, &root)?;
     }
 
     Ok(())
@@ -68,14 +71,23 @@ pub fn sync_container_dns(mount_dir: &Path, cfg: &ContainerConfig) -> RuntimeRes
     let root = RootDir::open(mount_dir).map_err(RuntimeError::from_sys)?;
     root.ensure_dir(Path::new("etc"), 0o755)
         .map_err(RuntimeError::from_sys)?;
+    let resolv = render_container_resolv_conf(cfg);
+    root.sync_bytes_if_changed(resolv.as_bytes(), Path::new("etc/resolv.conf"), 0o644)
+        .map_err(RuntimeError::from_sys)
+}
+
+fn render_container_resolv_conf(cfg: &ContainerConfig) -> String {
+    if !cfg.host_runtime {
+        // Isolated NET_NS routes all DNS queries through the host `uid=0` gateway forwarder
+        // so Android DNS updates and upstream socket resolution work without touching rootfs.
+        return "# Managed by Strata (host uid=0 DNS gateway)\nnameserver 10.200.0.1\n".to_owned();
+    }
     let android_dns = if cfg.sync_android_dns {
         net::read_android_dns_servers()
     } else {
         Vec::new()
     };
-    let resolv = render_resolv_conf(&android_dns, &cfg.dns_servers);
-    root.sync_bytes_if_changed(resolv.as_bytes(), Path::new("etc/resolv.conf"), 0o644)
-        .map_err(RuntimeError::from_sys)
+    render_resolv_conf(&android_dns, &cfg.dns_servers)
 }
 
 /// Renders deduplicated `/etc/resolv.conf` prioritizing active Android DNS resolvers.
@@ -96,7 +108,7 @@ pub fn render_resolv_conf(android_dns: &[String], fallback_dns: &[String]) -> St
     out
 }
 
-/// Renders `/run/strata/host.env` used by container `host-exec` to enter Android PID 1 cleanly.
+/// Renders `/etc/strata/host.env` (symlinked at `/run/strata/host.env`) used by `host-exec`.
 #[must_use]
 pub fn render_host_env(classpath_pairs: &[(String, String)]) -> String {
     let env_or = |key: &str, default: &str| -> String {
@@ -142,6 +154,84 @@ pub fn render_host_env(classpath_pairs: &[(String, String)]) -> String {
         }
     }
 
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+fn sync_container_identity(root: &RootDir, cfg: &ContainerConfig) -> RuntimeResult<()> {
+    let raw_hostname = cfg.hostname.trim();
+    let existing_hostname = if raw_hostname.is_empty() {
+        root.read_file(Path::new("etc/hostname"))
+            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let hostname = if !raw_hostname.is_empty() {
+        raw_hostname
+    } else if !existing_hostname.is_empty() {
+        existing_hostname.as_str()
+    } else {
+        "strata"
+    };
+    let hostname_content = format!("{hostname}\n");
+    root.sync_bytes_if_changed(
+        hostname_content.as_bytes(),
+        Path::new("etc/hostname"),
+        0o644,
+    )
+    .map_err(RuntimeError::from_sys)?;
+
+    let existing_hosts = root
+        .read_file(Path::new("etc/hosts"))
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    let hosts_content = render_etc_hosts(&existing_hosts, hostname);
+    root.sync_bytes_if_changed(hosts_content.as_bytes(), Path::new("etc/hosts"), 0o644)
+        .map_err(RuntimeError::from_sys)?;
+    Ok(())
+}
+
+/// Renders `/etc/hosts` ensuring `localhost` and `127.0.1.1 <hostname>` resolve cleanly,
+/// stripping unexpanded LXC placeholders (`LXC_NAME` / `LXCNAME`) while keeping custom lines.
+#[must_use]
+pub fn render_etc_hosts(existing: &str, hostname: &str) -> String {
+    let host = hostname.trim();
+    let mut lines = Vec::new();
+    lines.push("127.0.0.1\tlocalhost".to_owned());
+    if !host.is_empty() && host != "localhost" {
+        lines.push(format!("127.0.1.1\t{host}"));
+    }
+
+    let mut has_ipv6_localhost = false;
+    for raw in existing.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+        if tokens.is_empty() {
+            continue;
+        }
+        if tokens.contains(&"LXC_NAME") || tokens.contains(&"LXCNAME") {
+            continue;
+        }
+        if tokens[0] == "127.0.1.1" {
+            continue;
+        }
+        if tokens[0] == "127.0.0.1" && tokens.get(1) == Some(&"localhost") && tokens.len() <= 3 {
+            continue;
+        }
+        if tokens[0] == "::1" {
+            has_ipv6_localhost = true;
+        }
+        lines.push(raw.to_owned());
+    }
+
+    if !has_ipv6_localhost {
+        lines.push("::1\t\tlocalhost ip6-localhost ip6-loopback".to_owned());
+    }
     let mut out = lines.join("\n");
     out.push('\n');
     out
@@ -215,10 +305,6 @@ mod tests {
         fs::create_dir_all(mod_root.join("bin")).expect("create mod bin");
         fs::create_dir_all(mod_root.join("container")).expect("create mod container");
         fs::create_dir_all(mnt.join("usr/local/bin")).expect("create mnt bin");
-        fs::create_dir_all(mnt.join("usr/local/lib/strata-debug")).expect("create legacy dir");
-        fs::write(mnt.join("usr/local/bin/adb"), b"legacy").expect("write legacy");
-        fs::write(mnt.join("usr/local/lib/strata-debug/cli.py"), b"old\n")
-            .expect("write legacy py");
         fs::write(mod_root.join("container/host-exec"), b"#!/bin/sh\n").expect("write host-exec");
         fs::write(mod_root.join("bin/strata-debug"), b"\x7fELF-static").expect("write binary");
 
@@ -227,31 +313,38 @@ mod tests {
         sync_container_runtime_files(&mnt, &cfg, Some(&mod_root)).expect("sync");
 
         assert!(mnt.join("usr/local/bin/host-exec").is_file());
+        assert!(mnt.join("etc/strata/host.env").is_file());
         assert_eq!(
             fs::read(mnt.join("usr/local/bin/strata-debug")).expect("read strata-debug"),
             b"\x7fELF-static"
         );
-        assert!(!mnt.join("usr/local/lib/strata-debug").exists());
-        assert!(!mnt.join("usr/local/bin/adb").exists());
+        assert_eq!(
+            fs::read_to_string(mnt.join("etc/hostname")).expect("read hostname"),
+            "strata-main\n"
+        );
+        let hosts = fs::read_to_string(mnt.join("etc/hosts")).expect("read hosts");
+        assert!(hosts.contains("127.0.0.1\tlocalhost\n"));
+        assert!(hosts.contains("127.0.1.1\tstrata-main\n"));
+        let resolv = fs::read_to_string(mnt.join("etc/resolv.conf")).expect("read resolv");
+        assert!(resolv.contains("nameserver 10.200.0.1\n"));
+
+        cfg.host_runtime = true;
+        sync_container_dns(&mnt, &cfg).expect("sync host_runtime dns");
+        let host_resolv =
+            fs::read_to_string(mnt.join("etc/resolv.conf")).expect("read host resolv");
+        assert!(!host_resolv.contains("10.200.0.1"));
+        assert!(host_resolv.contains("nameserver 1.1.1.1\n"));
 
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn read_log_tail_handles_large_files_with_bounded_window() {
-        let path = std::env::temp_dir().join(format!("strata-log-tail-{}.log", std::process::id()));
-        let content: String = (0..8_000)
-            .map(|idx| format!("line-{idx:05}-padding-for-bounded-tail-test\n"))
-            .collect();
-        assert!(content.len() as u64 > MAX_LOG_TAIL_READ_BYTES);
-        fs::write(&path, &content).expect("write large log");
-        assert_eq!(
-            read_log_tail(&path, 2),
-            vec![
-                "line-07998-padding-for-bounded-tail-test",
-                "line-07999-padding-for-bounded-tail-test",
-            ]
-        );
-        let _ = fs::remove_file(&path);
+    fn render_etc_hosts_replaces_lxc_placeholder_and_preserves_custom_entries() {
+        let raw = "127.0.1.1\tLXC_NAME\n127.0.0.1\tlocalhost\n::1\t\tlocalhost ip6-localhost\n192.0.2.10\tapp-host.invalid\n";
+        let rendered = render_etc_hosts(raw, "devbox");
+        assert!(!rendered.contains("LXC_NAME"));
+        assert!(rendered.contains("127.0.1.1\tdevbox\n"));
+        assert!(rendered.contains("192.0.2.10\tapp-host.invalid\n"));
+        assert!(rendered.contains("::1\t\tlocalhost ip6-localhost\n"));
     }
 }

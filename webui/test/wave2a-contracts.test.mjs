@@ -107,7 +107,7 @@ test('KSU daemon rescue shell command is non-blocking and supported by mock KSU 
     autoStart: true,
     setDefault: true,
     hostBridge: true,
-    l5DiagnosticMounts: false,
+    kernelDiagnosticMounts: false,
     syncAndroidDns: true,
     noatime: true,
     sshPublicKeys: [],

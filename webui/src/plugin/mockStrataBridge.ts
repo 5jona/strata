@@ -23,7 +23,7 @@ export function createMockStrataTransport(): MockTransport {
     namespace: 'strata-manager-preview',
     onRpc: (method) =>
       method === 'config.get'
-        ? { panel: { themeId: 'coloros-glass', colorMode: 'system' } }
+        ? { panel: { themeId: 'frosted-glass', colorMode: 'system' } }
         : { ok: true },
     onPluginInvoke: (method, rawParams) =>
       handleMockPluginInvoke(

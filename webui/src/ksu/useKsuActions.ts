@@ -7,6 +7,7 @@ import {
   type ContainerServiceRuntime,
   type ContainerStatusSnapshot,
   STRATA_METHODS,
+  STRATA_PROTOCOL,
 } from '../types.ts';
 import { invokeStrataKsuRpc, startStrataDaemonViaKsu } from './ksuStrataClient.ts';
 
@@ -237,9 +238,11 @@ export function useKsuActions({
         autoStart: true,
         setDefault: options?.setDefault ?? activeContainer === null,
         hostBridge: true,
-        l5DiagnosticMounts: false,
+        kernelDiagnosticMounts: false,
         syncAndroidDns: true,
         noatime: true,
+        initMode: 'systemd',
+        defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
         sshPublicKeys: [],
       });
       pushToast(`已提交创建任务 ${res.jobId}，后台正在拉取镜像`, 'info');

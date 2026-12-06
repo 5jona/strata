@@ -81,6 +81,7 @@ pub(crate) fn handle_ssh_key(
 pub(crate) fn handle_task(
     client: &mut StrataClient,
     container: Option<String>,
+    user: Option<String>,
     rest: &[String],
     json_mode: bool,
 ) -> Result<i32, String> {
@@ -100,6 +101,7 @@ pub(crate) fn handle_task(
                     container,
                     command: rest[1..].to_vec(),
                     cwd: None,
+                    user,
                     timeout_secs: None,
                 },
                 json_mode,

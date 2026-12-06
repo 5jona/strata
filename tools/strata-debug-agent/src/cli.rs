@@ -10,7 +10,7 @@ pub(crate) use subcmds::{AppCmd, CdpCmd, GestureCmd, SystemCmd, UiCmd};
 #[command(
     name = "strata-debug",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Pure-Rust L1-L5 Android debugging agent for Strata"
+    about = "Pure-Rust Android debugging agent for Strata"
 )]
 pub(crate) struct Cli {
     /// Emit structured JSON output (default behavior; kept for explicit CLI parity).
@@ -84,12 +84,12 @@ pub(crate) enum Command {
         #[arg(long)]
         no_advance: bool,
     },
-    /// L1 WebView CDP discovery, JS eval, DOM audit, console capture, and UDS<->TCP proxy.
+    /// WebView CDP discovery, JS eval, DOM audit, console capture, and UDS<->TCP proxy.
     Cdp {
         #[command(subcommand)]
         sub: CdpCmd,
     },
-    /// Atomic L4 observe: mark -> action -> settle -> concurrent logcat/health/CDP/visual.
+    /// Atomic observe step: mark -> action -> settle -> concurrent logcat/health/CDP/visual.
     Observe {
         #[arg(long, num_args = 2, value_names = ["METHOD", "JSON"])]
         action_rpc: Option<Vec<String>>,
@@ -133,7 +133,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         sub: AppCmd,
     },
-    /// L5 read-only diagnostics: pstore, dmesg, tracing, ksu, lsposed, sqlite, kernel-probe.
+    /// Read-only kernel and host diagnostics: pstore, dmesg, tracing, ksu, lsposed, sqlite, kernel-probe.
     System {
         #[command(subcommand)]
         sub: SystemCmd,
@@ -156,6 +156,13 @@ pub(crate) enum Command {
         out: Option<String>,
         #[arg(long)]
         path: Option<String>,
+    },
+    /// Execute a command on the Android host via stratad's host-exec Unix socket bridge.
+    HostExec {
+        #[arg(long, default_value = "/run/strata/bridge/host-exec.sock")]
+        socket: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        cmd: Vec<String>,
     },
     /// Execute a command in host (nsenter PID 1) or container scope.
     Exec {

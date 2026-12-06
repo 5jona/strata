@@ -243,5 +243,9 @@ fn build_lease(
         bind_data_local_tmp: cfg.bind_data_local_tmp,
         extra_char_devs: cfg.extra_char_devs.clone(),
         extra_mounts: cfg.extra_mounts.clone(),
+        init_mode: cfg.init_mode,
+        default_user: cfg.default_user.clone(),
+        uid_map_start: cfg.uid_map_start,
+        uid_map_count: cfg.uid_map_count,
     }
 }

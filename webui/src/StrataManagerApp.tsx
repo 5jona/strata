@@ -122,9 +122,14 @@ function StrataWorkbench() {
             {panel.containers.map((item) => (
               <Button
                 key={item.id}
-                className="shrink-0"
                 size="sm"
-                variant={item.id === panel.selectedId ? 'pill' : 'secondary'}
+                variant={item.id === panel.selectedId ? 'primary' : 'ghost'}
+                className={cn(
+                  'shrink-0 rounded-full',
+                  item.id === panel.selectedId
+                    ? 'shadow-xs'
+                    : 'border border-[var(--border-hairline)] bg-[var(--surface-track)] text-[var(--text-secondary)] hover:bg-[var(--surface-pill-active)]',
+                )}
                 onClick={() => panel.selectContainer(item.id)}
               >
                 {item.id}
@@ -198,7 +203,7 @@ export function StrataManagerApp() {
       bridgeOptions={bridgeOptions}
     >
       <ThemeProvider
-        defaultTheme="coloros-glass"
+        defaultTheme="frosted-glass"
         defaultColorMode="system"
         defaultSurfaceMode="native-glass"
         syncEnabled={false}

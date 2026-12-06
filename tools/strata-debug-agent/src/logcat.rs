@@ -1,4 +1,4 @@
-//! L2a incremental logcat cursor manager with atomic watermark persistence.
+//! Incremental logcat cursor manager with atomic watermark persistence.
 
 mod parser;
 

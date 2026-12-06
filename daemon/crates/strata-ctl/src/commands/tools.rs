@@ -4,8 +4,8 @@ use strata_protocol::rpc::{ToolsConfigGetParams, ToolsDoctorParams, ToolsStatusP
 
 use crate::client::StrataClient;
 use crate::commands::tools_args::{
-    parse_bootstrap_args, parse_cache_clean_args, parse_catalog_args, parse_config_set_args,
-    parse_install_args, parse_list_args, parse_uninstall_args, parse_upgrade_args,
+    parse_cache_clean_args, parse_config_set_args, parse_install_args, parse_list_args,
+    parse_uninstall_args, parse_upgrade_args,
 };
 use crate::commands::{emit_typed, rpc_or_err};
 use crate::format;
@@ -33,19 +33,7 @@ pub(crate) fn handle_tools(
             emit_typed(&val, json_mode, format::print_tools_list)?;
             Ok(0)
         }
-        "catalog" => {
-            let p = parse_catalog_args(container, args)?;
-            let params = serde_json::to_value(p).ok();
-            let val = rpc_or_err(client.call(methods::TOOLS_CATALOG, params))?;
-            emit_typed(&val, json_mode, format::print_tools_catalog)?;
-            Ok(0)
-        }
         "config" => handle_config_subcommand(client, container, args, json_mode),
-        "bootstrap" => {
-            let p = parse_bootstrap_args(container, args)?;
-            let val = serde_json::to_value(p).map_err(|e| e.to_string())?;
-            client.run_streaming_rpc_task(methods::TOOLS_BOOTSTRAP, Some(val), json_mode)
-        }
         "install" => {
             let p = parse_install_args(container, args)?;
             let val = serde_json::to_value(p).map_err(|e| e.to_string())?;
@@ -75,7 +63,7 @@ pub(crate) fn handle_tools(
             Ok(0)
         }
         other => Err(format!(
-            "unknown tools action '{other}' (expected status|list|catalog|config|bootstrap|install|uninstall|upgrade|doctor|cache-clean)"
+            "unknown tools action '{other}' (expected status|list|config|install|uninstall|upgrade|doctor|cache-clean)"
         )),
     }
 }

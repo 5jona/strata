@@ -159,8 +159,14 @@ impl ContainerManager {
         let (src_id, src_cfg, _) = self.resolve_container(Some(&params.source_id)).await?;
         let snapshot = self.config_store.snapshot().await;
         let enable_ssh = src_cfg.ssh.enabled || params.ssh_port.is_some();
-        let (ssh_port, _reservation) =
-            self.reserve_provision(&params.target_id, &snapshot, params.ssh_port, enable_ssh)?;
+        let (ssh_port, uid_map_start, _reservation) = self.reserve_provision(
+            &params.target_id,
+            &snapshot,
+            params.ssh_port,
+            enable_ssh,
+            None,
+            src_cfg.uid_map_count,
+        )?;
 
         let src_slot = self.get_or_create_slot(&src_id).await;
         let _guard = src_slot.lifecycle_lock.lock().await;
@@ -186,6 +192,10 @@ impl ContainerManager {
         target_cfg.sync_android_dns = src_cfg.sync_android_dns;
         target_cfg.dns_servers = src_cfg.dns_servers.clone();
         target_cfg.noatime = src_cfg.noatime;
+        target_cfg.init_mode = src_cfg.init_mode;
+        target_cfg.default_user = src_cfg.default_user.clone();
+        target_cfg.uid_map_start = uid_map_start;
+        target_cfg.uid_map_count = src_cfg.uid_map_count;
         target_cfg.auto_start = false;
         strata_protocol::config::validate_container_config(&params.target_id, &target_cfg)?;
 
@@ -242,7 +252,7 @@ impl ContainerManager {
             if !was_mounted {
                 storage::mount_rootfs(&entry, mdir.as_deref())?;
             }
-            let res = sync::remove_ssh_keys(&mount_dir, &needle);
+            let res = sync::remove_ssh_keys_for_user(&mount_dir, &needle, &entry.default_user);
             if !was_mounted {
                 let _ = storage::teardown_container(&cid, &entry, None, None);
             }

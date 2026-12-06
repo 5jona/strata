@@ -5,8 +5,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use strata_protocol::CapProfile;
-use strata_protocol::constants::DEFAULT_CONTAINER_WORKDIR;
+use strata_protocol::ContainerConfig;
 use strata_protocol::rpc::{ContainerServiceSpec, ServiceStatus};
 use strata_runtime::{EnterSpec, spec_pipe};
 use strata_sys::{namespace, pidfd::PidFd, pty};
@@ -24,7 +23,7 @@ pub(super) fn spawn_service_loop(
     sup: Arc<ServiceSupervisor>,
     container_id: String,
     spec: ContainerServiceSpec,
-    cap_profile: CapProfile,
+    cfg: ContainerConfig,
     initial_ns_pid: u32,
     slot: Arc<ServiceSlot>,
     generation: u64,
@@ -38,7 +37,7 @@ pub(super) fn spawn_service_loop(
             if !is_generation_active(&slot, generation).await {
                 return;
             }
-            let spawn_res = spawn_once(&sup, &container_id, &spec, cap_profile, ns_pid).await;
+            let spawn_res = spawn_once(&sup, &container_id, &spec, &cfg, ns_pid).await;
             let (mut child, pid, pidfd) = match spawn_res {
                 Ok(v) => v,
                 Err(err_msg) => {
@@ -258,22 +257,24 @@ async fn spawn_once(
     sup: &ServiceSupervisor,
     container_id: &str,
     spec: &ContainerServiceSpec,
-    cap_profile: CapProfile,
+    cfg: &ContainerConfig,
     ns_pid: u32,
 ) -> Result<(tokio::process::Child, u32, PidFd), String> {
     let enter = EnterSpec {
         container_id: container_id.to_owned(),
         ns_pid,
-        cap_profile,
+        cap_profile: cfg.cap_profile(),
+        init_mode: cfg.init_mode,
+        in_user_ns: !cfg.host_runtime,
+        user: Some("root".to_owned()),
         command: spec.command.clone(),
-        workdir: spec
-            .workdir
-            .clone()
-            .or_else(|| Some(DEFAULT_CONTAINER_WORKDIR.to_owned())),
+        workdir: spec.workdir.clone(),
         term: Some("dumb".to_owned()),
         env: spec.env.clone(),
         pty_ctty: false,
         new_session: true,
+        pty_cols: None,
+        pty_rows: None,
     };
     let spec_fd = spec_pipe::create_spec_pipe(&enter).map_err(|e| e.to_string())?;
     let (err_read, err_write) = spec_pipe::create_exec_error_pipe().map_err(|e| e.to_string())?;
@@ -348,24 +349,29 @@ fn reap_orphan_process_group(pgid: u32) {
     if pgid <= 1 {
         return;
     }
-    if pty::signal_process_group(pgid, libc::SIGTERM).unwrap_or(false) {
+    let signaled = pty::signal_process_group(pgid, libc::SIGTERM).unwrap_or(false)
+        || namespace::send_signal(pgid, libc::SIGTERM).is_ok();
+    if signaled {
         std::thread::sleep(Duration::from_millis(200));
+        let _ = namespace::send_signal(pgid, libc::SIGKILL);
         let _ = pty::signal_process_group(pgid, libc::SIGKILL);
     }
 }
 
-/// Terminates an entire service process group (`-pgid` SIGTERM -> 1.5s -> SIGKILL).
-pub(super) fn terminate_process_group(pgid: u32) {
-    if pgid <= 1 {
+/// Terminates a service helper (`pid_A` forwards `SIGTERM` to `-pid_B` inside `PID_NS`; `SIGKILL` triggers `PDEATHSIG`).
+pub(super) fn terminate_process_group(pid: u32) {
+    if pid <= 1 {
         return;
     }
-    let _ = pty::signal_process_group(pgid, libc::SIGTERM);
+    let _ = namespace::send_signal(pid, libc::SIGTERM);
+    let _ = pty::signal_process_group(pid, libc::SIGTERM);
     let deadline = Instant::now() + Duration::from_millis(1500);
     while Instant::now() < deadline {
-        if !namespace::pid_exists(pgid) {
+        if !namespace::pid_exists(pid) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let _ = pty::signal_process_group(pgid, libc::SIGKILL);
+    let _ = namespace::send_signal(pid, libc::SIGKILL);
+    let _ = pty::signal_process_group(pid, libc::SIGKILL);
 }

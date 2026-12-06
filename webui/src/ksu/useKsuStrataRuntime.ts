@@ -51,7 +51,7 @@ export function useKsuStrataRuntime() {
   const [serviceLogs, setServiceLogs] = useState<Record<string, string[]>>({});
   const [containerConfig, setContainerConfig] = useState<ContainerConfig | null>(null);
   const [sshKeys, setSshKeys] = useState<string[]>([]);
-  const [dropbearLogs, setDropbearLogs] = useState<LogEntry[]>([]);
+  const [containerLogs, setContainerLogs] = useState<LogEntry[]>([]);
   const [daemonLogs, setDaemonLogs] = useState<LogEntry[]>([]);
   const [capabilities, setCapabilities] = useState<KernelCapabilitiesResult | null>(null);
   const [webStatus, setWebStatus] = useState<WebStatusResult | null>(null);
@@ -100,7 +100,7 @@ export function useKsuStrataRuntime() {
       if (dLogsRes.status === 'fulfilled')
         setDaemonLogs(toLogEntries(dLogsRes.value.lines, 'daemon'));
       if (cLogsRes.status === 'fulfilled')
-        setDropbearLogs(toLogEntries(cLogsRes.value.lines, 'db'));
+        setContainerLogs(toLogEntries(cLogsRes.value.lines, 'container'));
       if (capsRes.status === 'fulfilled') setCapabilities(capsRes.value);
     },
     [bridge],
@@ -157,7 +157,7 @@ export function useKsuStrataRuntime() {
         setServices([]);
         setContainerConfig(null);
         setSshKeys([]);
-        setDropbearLogs([]);
+        setContainerLogs([]);
       }
       if (activeTabRef.current !== 'overview') {
         await ensureTabLoaded(activeTabRef.current, nextId, true);
@@ -192,7 +192,7 @@ export function useKsuStrataRuntime() {
       setServices([]);
       setContainerConfig(null);
       setSshKeys([]);
-      setDropbearLogs([]);
+      setContainerLogs([]);
       if (activeTabRef.current !== 'overview' && activeTabRef.current !== 'settings') {
         void ensureTabLoaded(activeTabRef.current, containerId, true);
       }
@@ -256,7 +256,7 @@ export function useKsuStrataRuntime() {
     serviceLogs,
     containerConfig,
     sshKeys,
-    dropbearLogs,
+    containerLogs,
     daemonLogs,
     capabilities,
     webStatus,

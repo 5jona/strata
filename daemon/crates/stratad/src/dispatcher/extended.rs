@@ -7,10 +7,10 @@ use strata_protocol::rpc::{
     ContainerCloneParams, ContainerCreateParams, ContainerDeleteParams, ContainerJobSelectorParams,
     ContainerResizeParams, ContainerSelectorParams, ContainerSetDefaultParams, DaemonLogsParams,
     DistroCatalogParams, ServiceLogsParams, ServiceSelectorParams, ServiceUpsertParams,
-    SshKeyRemoveParams, ToolsBootstrapParams, ToolsCacheCleanParams, ToolsCatalogParams,
-    ToolsConfigGetParams, ToolsConfigSetParams, ToolsDoctorParams, ToolsInstallParams,
-    ToolsListParams, ToolsStatusParams, ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams,
-    ToolsVersionsParams, WebConfigureParams, methods,
+    SshKeyRemoveParams, ToolsCacheCleanParams, ToolsConfigGetParams, ToolsConfigSetParams,
+    ToolsDoctorParams, ToolsInstallParams, ToolsListParams, ToolsStatusParams,
+    ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams, ToolsVersionsParams,
+    WebConfigureParams, methods,
 };
 use strata_sys::kernel_caps;
 
@@ -114,10 +114,6 @@ impl Dispatcher {
                 let p: ToolsListParams = parse_optional_params(params)?;
                 to_json(self.tools.list(p).await?)?
             }
-            methods::TOOLS_CATALOG => {
-                let p: ToolsCatalogParams = parse_optional_params(params)?;
-                to_json(self.tools.catalog(p).await?)?
-            }
             methods::TOOLS_VERSIONS => {
                 let p: ToolsVersionsParams = parse_required_params(params)?;
                 to_json(self.tools.versions(p).await?)?
@@ -133,10 +129,6 @@ impl Dispatcher {
             methods::TOOLS_CONFIG_SET => {
                 let p: ToolsConfigSetParams = parse_required_params(params)?;
                 to_json(self.tools.config_set(p).await?)?
-            }
-            methods::TOOLS_BOOTSTRAP => {
-                let p: ToolsBootstrapParams = parse_optional_params(params)?;
-                to_json(self.tools.bootstrap(p).await?)?
             }
             methods::TOOLS_INSTALL => {
                 let p: ToolsInstallParams = parse_required_params(params)?;

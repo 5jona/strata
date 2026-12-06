@@ -158,6 +158,9 @@ pub(crate) async fn dispatch(cmd: Command) -> Value {
                     .await
             }
         },
+        Command::HostExec { .. } => {
+            json!({"ok": false, "error": "host-exec must run as direct CLI subcommand"})
+        }
         Command::Exec {
             scope,
             timeout,

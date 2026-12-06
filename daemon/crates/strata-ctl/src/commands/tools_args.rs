@@ -1,9 +1,8 @@
 //! CLI argument parsers for `strata tools` subcommands.
 
 use strata_protocol::rpc::{
-    ToolGroupKind, ToolManagerKind, ToolMirrorPreset, ToolsBootstrapParams, ToolsBootstrapProfile,
-    ToolsCacheCleanParams, ToolsCatalogParams, ToolsConfigSetParams, ToolsInstallParams,
-    ToolsListParams, ToolsUninstallParams, ToolsUpgradeParams,
+    ToolGroupKind, ToolManagerKind, ToolMirrorPreset, ToolsCacheCleanParams, ToolsConfigSetParams,
+    ToolsInstallParams, ToolsListParams, ToolsUninstallParams, ToolsUpgradeParams,
 };
 
 pub(super) fn parse_list_args(
@@ -20,26 +19,6 @@ pub(super) fn parse_list_args(
             "--group" => p.group = Some(parse_group(next_val(args, &mut i, "--group")?)?),
             "--outdated" => p.check_outdated = true,
             other => return Err(format!("unknown tools list flag '{other}'")),
-        }
-        i += 1;
-    }
-    Ok(p)
-}
-
-pub(super) fn parse_catalog_args(
-    container: Option<String>,
-    args: &[String],
-) -> Result<ToolsCatalogParams, String> {
-    let mut p = ToolsCatalogParams {
-        container,
-        ..Default::default()
-    };
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--group" => p.group = Some(parse_group(next_val(args, &mut i, "--group")?)?),
-            "--query" | "-q" => p.query = Some(next_val(args, &mut i, "--query")?.to_owned()),
-            other => return Err(format!("unknown tools catalog flag '{other}'")),
         }
         i += 1;
     }
@@ -99,36 +78,6 @@ pub(super) fn parse_config_set_args(
     Ok(p)
 }
 
-pub(super) fn parse_bootstrap_args(
-    container: Option<String>,
-    args: &[String],
-) -> Result<ToolsBootstrapParams, String> {
-    let mut p = ToolsBootstrapParams {
-        container,
-        ..Default::default()
-    };
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--profile" => {
-                let raw = next_val(args, &mut i, "--profile")?;
-                p.profile = Some(match raw {
-                    "minimal" => ToolsBootstrapProfile::Minimal,
-                    "dev" => ToolsBootstrapProfile::Dev,
-                    "debug" => ToolsBootstrapProfile::Debug,
-                    _ => return Err(format!("unknown --profile '{raw}' (minimal|dev|debug)")),
-                });
-            }
-            "--preset" => {
-                p.mirror_preset = Some(parse_preset(next_val(args, &mut i, "--preset")?)?);
-            }
-            other => return Err(format!("unknown tools bootstrap flag '{other}'")),
-        }
-        i += 1;
-    }
-    Ok(p)
-}
-
 pub(super) fn parse_install_args(
     container: Option<String>,
     args: &[String],
@@ -147,9 +96,7 @@ pub(super) fn parse_install_args(
         i += 1;
     }
     if packages.is_empty() {
-        return Err(
-            "usage: strata tools install [--manager mise|apt|uv|bundle] <pkg...>".to_owned(),
-        );
+        return Err("usage: strata tools install [--manager mise|apt|uv] <pkg...>".to_owned());
     }
     Ok(ToolsInstallParams {
         container,
@@ -243,10 +190,7 @@ fn parse_manager(raw: &str) -> Result<ToolManagerKind, String> {
         "mise" => Ok(ToolManagerKind::Mise),
         "apt" => Ok(ToolManagerKind::Apt),
         "uv" => Ok(ToolManagerKind::Uv),
-        "bundle" => Ok(ToolManagerKind::Bundle),
-        _ => Err(format!(
-            "unknown --manager '{raw}' (expected mise|apt|uv|bundle)"
-        )),
+        _ => Err(format!("unknown --manager '{raw}' (expected mise|apt|uv)")),
     }
 }
 
@@ -255,7 +199,7 @@ fn parse_group(raw: &str) -> Result<ToolGroupKind, String> {
         "core-bridge" => Ok(ToolGroupKind::CoreBridge),
         "mise-runtimes" => Ok(ToolGroupKind::MiseRuntimes),
         "cli-dev" => Ok(ToolGroupKind::CliDev),
-        "debug-l3-l5" => Ok(ToolGroupKind::DebugL3L5),
+        "diagnostics" => Ok(ToolGroupKind::Diagnostics),
         "python-uv" => Ok(ToolGroupKind::PythonUv),
         _ => Err(format!("unknown --group '{raw}'")),
     }
@@ -277,7 +221,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_install_config_and_bootstrap_flags() {
+    fn parses_install_and_config_flags() {
         let inst = parse_install_args(
             Some("main".to_owned()),
             &[
@@ -304,9 +248,5 @@ mod tests {
         .expect("parse config");
         assert_eq!(cfg.mirror_preset, Some(ToolMirrorPreset::Tuna));
         assert_eq!(cfg.jobs, Some(8));
-
-        let boot = parse_bootstrap_args(None, &["--profile".to_owned(), "debug".to_owned()])
-            .expect("parse bootstrap");
-        assert_eq!(boot.profile, Some(ToolsBootstrapProfile::Debug));
     }
 }

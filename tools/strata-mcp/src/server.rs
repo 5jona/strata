@@ -75,7 +75,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "device_exec",
-        description = "Execute a shell command on Android host (scope='host', default) or Strata container (scope='container').",
+        description = "Execute a shell command on Android host (scope='host', default) or Strata container (scope='container', including probing or installing container CLI tools on demand via available package managers).",
         annotations(destructive_hint = true, open_world_hint = true)
     )]
     async fn device_exec(
@@ -123,7 +123,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "visual_capture",
-        description = "L3 raw screencap health check (black/blank/solid/blur/SSIM) with optional local pull or direct inline ImageContent.",
+        description = "Raw screencap visual health check (black/blank/solid/blur/SSIM) with optional local pull or direct inline ImageContent.",
         annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn visual_capture(
@@ -135,7 +135,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "logcat_read",
-        description = "L2a incremental logcat cursor: set watermark (mark=true) or read deduplicated new entries with crash highlights.",
+        description = "Incremental logcat cursor: set watermark (mark=true) or read deduplicated new entries with crash highlights.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn logcat_read(
@@ -147,7 +147,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "cdp_debug",
-        description = "L1 WebView CDP over abstract UDS: list targets, eval JS, DOM health audit, console capture, or localhost forward.",
+        description = "WebView CDP over abstract UDS: list targets, eval JS, DOM health audit, console capture, or localhost forward.",
         annotations(open_world_hint = false)
     )]
     async fn cdp_debug(
@@ -159,7 +159,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "observe_step",
-        description = "Atomic L4 step: mark logcat -> action (shell/gesture/cdp/rpc) -> settle -> concurrent logcat, health, CDP, and visual.",
+        description = "Atomic observe step: mark logcat -> action (shell/gesture/cdp/rpc) -> settle -> concurrent logcat, health, CDP, and visual.",
         annotations(open_world_hint = false)
     )]
     async fn observe_step(
@@ -195,7 +195,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "system_inspect",
-        description = "Read-only L5/system diagnostics: ksu_modules, inputs, sysfs, lsposed_modules, lsposed_logs, pstore, dmesg, tracing.",
+        description = "Read-only system and kernel diagnostics: ksu_modules, inputs, sysfs, lsposed_modules, lsposed_logs, pstore, dmesg, tracing.",
         annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn system_inspect(
@@ -207,7 +207,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "kernel_probe",
-        description = "L5 bounded read-only bpftrace kernel probe preset: guard-audit, net-uid, or sched-lat.",
+        description = "Bounded read-only bpftrace kernel probe preset: guard-audit, net-uid, or sched-lat.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn kernel_probe(

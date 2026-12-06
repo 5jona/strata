@@ -145,6 +145,18 @@ impl ConfigStore {
         if let Some(v) = params.extra_mounts {
             entry.extra_mounts = v;
         }
+        if let Some(v) = params.init_mode {
+            entry.init_mode = v;
+        }
+        if let Some(v) = params.default_user {
+            entry.default_user = v;
+        }
+        if let Some(v) = params.uid_map_start {
+            entry.uid_map_start = v;
+        }
+        if let Some(v) = params.uid_map_count {
+            entry.uid_map_count = v;
+        }
 
         candidate.validate()?;
 

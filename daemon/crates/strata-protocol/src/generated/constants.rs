@@ -11,12 +11,20 @@ pub mod protocol {
     pub const SIDEVEIL_PLUGIN_ID: &str = "strata.manager";
     /// Configuration schema version.
     pub const CONFIG_SCHEMA_VERSION: u32 = 1;
-    /// Default Dropbear SSH listen address.
+    /// Default SSH listen address.
     pub const DEFAULT_SSH_LISTEN_ADDR: &str = "0.0.0.0";
-    /// Default Dropbear SSH listen port.
+    /// Default SSH listen port.
     pub const DEFAULT_SSH_PORT: u16 = 2222;
-    /// Default Dropbear keepalive interval in seconds.
+    /// Default SSH keepalive interval in seconds.
     pub const DEFAULT_SSH_KEEPALIVE_SECS: u16 = 60;
+    /// Default non-root login user inside Strata containers.
+    pub const DEFAULT_CONTAINER_USER: &str = "ubuntu";
+    /// Fallback container user when defaultUser is absent.
+    pub const FALLBACK_CONTAINER_USER: &str = "root";
+    /// Default starting host UID/GID for first container USER_NS mapping.
+    pub const DEFAULT_UID_MAP_START: u32 = 200000;
+    /// Default subordinate UID/GID count mapped into each container USER_NS.
+    pub const DEFAULT_UID_MAP_COUNT: u32 = 65536;
     /// Default container init oom_score_adj.
     pub const DEFAULT_OOM_SCORE_ADJ: i32 = -300;
     /// Maximum log file size before rotation (256 KiB).
@@ -35,10 +43,8 @@ pub mod protocol {
     pub const DEFAULT_DISTRO_MIRROR_OFFICIAL: &str = "https://images.linuxcontainers.org";
     /// Canonical in-container directory and env layout schema version.
     pub const CONTAINER_LAYOUT_SCHEMA_VERSION: u32 = 2;
-    /// Unified container PATH prioritizing user-installed runtimes with legacy /opt/strata fallback.
-    pub const DEFAULT_CONTAINER_PATH: &str = "/root/.local/share/mise/shims:/root/.local/bin:/root/.cargo/bin:/opt/strata/mise/shims:/opt/strata/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-    /// Canonical default working directory inside Strata containers.
-    pub const DEFAULT_CONTAINER_WORKDIR: &str = "/workspace";
+    /// Unified baseline container PATH with /opt/strata and standard system directories.
+    pub const DEFAULT_CONTAINER_PATH: &str = "/opt/strata/mise/shims:/opt/strata/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 }
 
 /// Canonical Android host and in-container runtime paths.
@@ -52,10 +58,11 @@ pub mod paths {
     pub const DEFAULT_WEB_TOKEN_PATH: &str = "/data/adb/strata/run/web.token";
     pub const DEFAULT_CONTAINERS_ROOT: &str = "/data/local/strata/containers";
     pub const DEFAULT_BACKUP_DIR: &str = "/data/local/strata/backups";
+    pub const DEFAULT_BRIDGE_DIR: &str = "/data/adb/strata/run/bridge";
     pub const CONTAINER_RUN_DIR: &str = "/run/strata";
+    pub const CONTAINER_BRIDGE_DIR: &str = "/run/strata/bridge";
+    pub const CONTAINER_HOST_EXEC_SOCK: &str = "/run/strata/bridge/host-exec.sock";
     pub const CONTAINER_HOST_ENV_PATH: &str = "/run/strata/host.env";
-    pub const CONTAINER_DROPBEAR_PID_PATH: &str = "/run/strata/dropbear.pid";
-    pub const CONTAINER_WORKSPACE_DIR: &str = "/workspace";
     pub const CONTAINER_OPT_ROOT: &str = "/opt/strata";
     pub const CONTAINER_OPT_BIN_DIR: &str = "/opt/strata/bin";
     pub const CONTAINER_MISE_DATA_DIR: &str = "/opt/strata/mise";
@@ -76,8 +83,8 @@ pub mod paths {
     pub const CGROUP_V2_NAMESPACE: &str = "strata";
 }
 
-/// Canonical read-only L5 kernel diagnostic bind mount paths.
-pub mod l5_diag_paths {
+/// Canonical read-only kernel diagnostic bind mount paths.
+pub mod kernel_diag_paths {
     pub const PSTORE: &str = "/sys/fs/pstore";
     pub const TRACING: &str = "/sys/kernel/tracing";
     pub const BPF: &str = "/sys/fs/bpf";
@@ -156,10 +163,8 @@ pub mod methods {
     pub const EVENTS_SUBSCRIBE: &str = "events.subscribe";
     pub const TOOLS_STATUS: &str = "tools.status";
     pub const TOOLS_LIST: &str = "tools.list";
-    pub const TOOLS_CATALOG: &str = "tools.catalog";
     pub const TOOLS_CONFIG_GET: &str = "tools.configGet";
     pub const TOOLS_CONFIG_SET: &str = "tools.configSet";
-    pub const TOOLS_BOOTSTRAP: &str = "tools.bootstrap";
     pub const TOOLS_INSTALL: &str = "tools.install";
     pub const TOOLS_UNINSTALL: &str = "tools.uninstall";
     pub const TOOLS_UPGRADE: &str = "tools.upgrade";

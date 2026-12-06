@@ -21,6 +21,10 @@
     "syncAndroidDns": true,
     "dnsServers": [],
     "fsckOnMount": true,
-    "initCommand": []
+    "initCommand": [],
+    "initMode": "systemd",
+    "defaultUser": "ubuntu",
+    "uidMapStart": 200000,
+    "uidMapCount": 65536
   }
 }

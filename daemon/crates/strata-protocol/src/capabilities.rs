@@ -1,6 +1,6 @@
 //! Linux v3 capability bitmask calculations for container privilege profiles.
 
-pub use crate::generated::config::CapProfile;
+pub use crate::generated::config::{CapProfile, InitMode};
 
 /// Standard Linux capability numbers (from `<linux/capability.h>`).
 pub mod cap {
@@ -93,7 +93,7 @@ impl CapMask {
     }
 }
 
-/// Base capabilities needed by an interactive Ubuntu/Dropbear/APT container.
+/// Base capabilities needed by an interactive Linux container (`sshd`, `sudo`, `apt`).
 const ISOLATED_CAPS: &[u32] = &[
     cap::CHOWN,
     cap::DAC_OVERRIDE,
@@ -114,7 +114,7 @@ const ISOLATED_CAPS: &[u32] = &[
     cap::SETFCAP,
 ];
 
-/// Additional capabilities enabling `host-exec`, `strata-debug`, `dmesg`, `gdb`/`strace`, `perf`/`bpf`, and `insmod`.
+/// Additional capabilities enabling `systemd`, `host-exec`, `strata-debug`, `dmesg`, `gdb`/`strace`, `perf`/`bpf`, and `insmod`.
 const HOST_BRIDGE_EXTRA_CAPS: &[u32] = &[
     cap::DAC_READ_SEARCH,
     cap::SYS_ADMIN,
@@ -125,19 +125,42 @@ const HOST_BRIDGE_EXTRA_CAPS: &[u32] = &[
     cap::BPF,
 ];
 
+/// Additional `USER_NS`-scoped capabilities granted to `Isolated` containers running `systemd`.
+const USERNS_SYSTEMD_EXTRA_CAPS: &[u32] = &[cap::SYS_ADMIN, cap::DAC_READ_SEARCH, cap::SYS_PTRACE];
+
 impl CapProfile {
     /// Computes the desired effective/permitted capability mask for this profile.
     #[must_use]
     pub fn desired_mask(self, last_cap: u32) -> CapMask {
+        self.desired_mask_for(InitMode::Lightweight, false, last_cap)
+    }
+
+    /// Computes the desired capability mask taking `InitMode` and `USER_NS` isolation into account.
+    /// Inside `USER_NS`, capabilities are strictly namespace-scoped, so `CAP_SYS_ADMIN` (and
+    /// `DAC_READ_SEARCH`/`SYS_PTRACE` for `InitMode::Systemd`) can be granted cleanly even under `Isolated`.
+    #[must_use]
+    pub fn desired_mask_for(self, init_mode: InitMode, in_user_ns: bool, last_cap: u32) -> CapMask {
         let valid = CapMask::all_up_to(last_cap);
         match self {
             Self::FullHostRuntime => valid,
-            Self::Isolated => CapMask::from_caps(ISOLATED_CAPS).intersect(valid),
             Self::HostBridge => {
                 let mut combined =
                     Vec::with_capacity(ISOLATED_CAPS.len() + HOST_BRIDGE_EXTRA_CAPS.len());
                 combined.extend_from_slice(ISOLATED_CAPS);
                 combined.extend_from_slice(HOST_BRIDGE_EXTRA_CAPS);
+                CapMask::from_caps(&combined).intersect(valid)
+            }
+            Self::Isolated => {
+                let mut combined =
+                    Vec::with_capacity(ISOLATED_CAPS.len() + USERNS_SYSTEMD_EXTRA_CAPS.len());
+                combined.extend_from_slice(ISOLATED_CAPS);
+                if in_user_ns {
+                    if init_mode == InitMode::Systemd {
+                        combined.extend_from_slice(USERNS_SYSTEMD_EXTRA_CAPS);
+                    } else {
+                        combined.push(cap::SYS_ADMIN);
+                    }
+                }
                 CapMask::from_caps(&combined).intersect(valid)
             }
         }
@@ -146,7 +169,18 @@ impl CapProfile {
     /// Returns capability numbers to drop from the bounding set via `PR_CAPBSET_DROP`.
     #[must_use]
     pub fn bounding_drops(self, last_cap: u32) -> Vec<u32> {
-        let keep = self.desired_mask(last_cap);
+        self.bounding_drops_for(InitMode::Lightweight, false, last_cap)
+    }
+
+    /// Returns capability numbers to drop from the bounding set for the given `InitMode` and `USER_NS` state.
+    #[must_use]
+    pub fn bounding_drops_for(
+        self,
+        init_mode: InitMode,
+        in_user_ns: bool,
+        last_cap: u32,
+    ) -> Vec<u32> {
+        let keep = self.desired_mask_for(init_mode, in_user_ns, last_cap);
         let capped = last_cap.min(63);
         (0..=capped).filter(|&bit| !keep.contains(bit)).collect()
     }
@@ -194,7 +228,31 @@ mod tests {
     }
 
     #[test]
+    fn userns_isolated_grants_userns_scoped_sys_admin_and_systemd_caps() {
+        let systemd_mask = CapProfile::Isolated.desired_mask_for(InitMode::Systemd, true, 40);
+        assert!(systemd_mask.contains(cap::SYS_ADMIN));
+        assert!(systemd_mask.contains(cap::DAC_READ_SEARCH));
+        assert!(systemd_mask.contains(cap::SYS_PTRACE));
+        assert!(!systemd_mask.contains(cap::SYS_MODULE));
+        assert!(!systemd_mask.contains(cap::SYS_RAWIO));
+        assert!(!systemd_mask.contains(cap::BPF));
+
+        let light_mask = CapProfile::Isolated.desired_mask_for(InitMode::Lightweight, true, 40);
+        assert!(light_mask.contains(cap::SYS_ADMIN));
+        assert!(!light_mask.contains(cap::SYS_PTRACE));
+
+        let drops = CapProfile::Isolated.bounding_drops_for(InitMode::Systemd, true, 40);
+        assert!(!drops.contains(&cap::SYS_ADMIN));
+        assert!(drops.contains(&cap::SYS_RAWIO));
+    }
+
+    #[test]
     fn full_host_runtime_drops_nothing() {
         assert!(CapProfile::FullHostRuntime.bounding_drops(40).is_empty());
+        assert!(
+            CapProfile::FullHostRuntime
+                .bounding_drops_for(InitMode::Systemd, true, 40)
+                .is_empty()
+        );
     }
 }

@@ -1,4 +1,4 @@
-//! L3 visual frame capture, ROI crop, health orchestration, and image persistence/base64 return.
+//! Visual frame capture, ROI crop, health orchestration, and image persistence/base64 return.
 
 pub(crate) mod encode;
 pub(crate) mod metrics;
@@ -101,7 +101,7 @@ pub(crate) async fn capture_raw_frame() -> Result<RawFrame, String> {
     parse_screencap_header(&res.stdout)
 }
 
-/// Options for running an L3 visual capture & health check.
+/// Options for running a visual capture & health check.
 #[derive(Debug, Clone)]
 pub(crate) struct VisualOpts {
     pub(crate) roi: Option<String>,

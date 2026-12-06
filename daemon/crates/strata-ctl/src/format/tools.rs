@@ -2,7 +2,7 @@
 
 use strata_protocol::rpc::{
     ToolDiagnosticStatus, ToolGroupKind, ToolManagerKind, ToolMirrorPreset, ToolsCacheCleanResult,
-    ToolsCatalogResult, ToolsConfigResult, ToolsDoctorResult, ToolsListResult, ToolsStatusResult,
+    ToolsConfigResult, ToolsDoctorResult, ToolsListResult, ToolsStatusResult,
 };
 
 use super::format_bytes;
@@ -15,7 +15,7 @@ pub(crate) fn print_tools_status(r: &ToolsStatusResult) {
         r.layout_schema_version
             .map_or_else(|| "missing".to_owned(), |v| v.to_string())
     );
-    println!("workspace_dir     : {}", r.workspace_dir);
+    println!("home_dir          : {}", r.home_dir);
     println!("mise_config       : {}", r.mise_config_path);
     println!(
         "mise              : {}",
@@ -74,28 +74,6 @@ pub(crate) fn print_tools_list(r: &ToolsListResult) {
             item.version,
             item.latest_version.as_deref().unwrap_or("-"),
             state
-        );
-    }
-}
-
-pub(crate) fn print_tools_catalog(r: &ToolsCatalogResult) {
-    println!("=== Curated Bundles ===");
-    for b in &r.bundles {
-        println!("  {:<14} {} [{}]", b.id, b.summary, b.tools.join(", "));
-    }
-    println!("\n=== ARM64/GKI Safe Tools ===");
-    println!(
-        "{:<16} {:<8} {:<14} {:<10} SUMMARY",
-        "ID", "MANAGER", "GROUP", "VERSION"
-    );
-    for e in &r.entries {
-        println!(
-            "{:<16} {:<8} {:<14} {:<10} {}",
-            e.id,
-            manager_label(e.manager),
-            group_label(e.group),
-            e.default_version,
-            e.summary
         );
     }
 }
@@ -182,7 +160,6 @@ fn manager_label(m: ToolManagerKind) -> &'static str {
         ToolManagerKind::Mise => "mise",
         ToolManagerKind::Apt => "apt",
         ToolManagerKind::Uv => "uv",
-        ToolManagerKind::Bundle => "bundle",
         ToolManagerKind::System => "system",
         ToolManagerKind::Apk => "apk",
         ToolManagerKind::Pacman => "pacman",
@@ -196,7 +173,7 @@ fn group_label(g: ToolGroupKind) -> &'static str {
         ToolGroupKind::CoreBridge => "core-bridge",
         ToolGroupKind::MiseRuntimes => "mise-runtimes",
         ToolGroupKind::CliDev => "cli-dev",
-        ToolGroupKind::DebugL3L5 => "debug-l3-l5",
+        ToolGroupKind::Diagnostics => "diagnostics",
         ToolGroupKind::PythonUv => "python-uv",
         ToolGroupKind::Shell => "shell",
         ToolGroupKind::Discovered => "discovered",

@@ -102,7 +102,7 @@ export function KsuContainerFleetCard({
                 key={c.id}
                 className={`flex flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border p-3 transition-colors ${
                   isSelected
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/35'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                     : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)]'
                 }`}
               >

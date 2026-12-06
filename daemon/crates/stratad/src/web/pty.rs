@@ -30,6 +30,7 @@ const SGR_RESET: &[u8] = b"\x1b[0m";
 pub(super) struct PtyConnectQuery {
     pub(super) session: Option<String>,
     pub(super) shell: Option<String>,
+    pub(super) user: Option<String>,
     #[serde(default = "default_cols")]
     pub(super) cols: u16,
     #[serde(default = "default_rows")]
@@ -80,16 +81,27 @@ pub(super) async fn handle_pty_ws(
                     .into_response();
             }
         };
+        let target_user = q
+            .user
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&cfg.default_user)
+            .to_owned();
         let spawned = match state
             .ptys
             .spawn_session(
                 &state.manager.self_exe,
                 cid.clone(),
                 ns_pid,
-                cfg.cap_profile(),
+                &cfg,
+                Some(target_user.clone()),
                 q.cols,
                 q.rows,
-                Some(build_pty_shell_command(q.shell.as_deref())),
+                Some(build_pty_shell_command(
+                    q.shell.as_deref(),
+                    Some(&target_user),
+                )),
             )
             .await
         {

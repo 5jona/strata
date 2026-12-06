@@ -19,6 +19,8 @@ use strata_runtime::provision::resize::validate_ext4_magic;
 use strata_runtime::{RuntimeError, RuntimeResult, storage};
 use strata_sys::selinux;
 
+use crate::jobs::post_provision::needs_first_boot_setup;
+
 const SPARSE_CHUNK_BYTES: usize = 64 * 1024;
 
 struct WireHashReader<R> {
@@ -216,7 +218,7 @@ pub(super) fn provision_from_raw_image<R, F>(
     module_dir: Option<&Path>,
     cancel: Arc<AtomicBool>,
     on_progress: &mut F,
-) -> RuntimeResult<()>
+) -> RuntimeResult<bool>
 where
     R: Read + Send,
     F: FnMut(&str, u64) + Send,
@@ -244,20 +246,12 @@ where
 
     on_progress("provisioning", bytes_done);
     storage::mount_rootfs(cfg, module_dir)?;
-    let prov_res = provision_container_rootfs(Path::new(&cfg.mount_dir), cfg, ssh_keys, module_dir);
-    let dropbear_missing = cfg.ssh.enabled
-        && cfg.init_command.is_empty()
-        && !Path::new(&cfg.mount_dir)
-            .join("usr/sbin/dropbear")
-            .is_file();
+    let mount_path = Path::new(&cfg.mount_dir);
+    let prov_res = provision_container_rootfs(mount_path, cfg, ssh_keys, module_dir);
+    let needs_post = prov_res.is_ok() && needs_first_boot_setup(mount_path, cfg);
     let _ = storage::teardown_container(container_id, cfg, None, None);
     prov_res?;
-    if dropbear_missing {
-        eprintln!(
-            "stratad: imported image for '{container_id}' has enableSsh=true but /usr/sbin/dropbear is missing; disable ssh.enabled or install dropbear-bin before starting"
-        );
-    }
-    Ok(())
+    Ok(needs_post)
 }
 
 #[cfg(test)]

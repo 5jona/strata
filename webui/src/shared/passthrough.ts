@@ -1,4 +1,4 @@
-import { type BindMount, L5_DIAG_MOUNTS } from '../types.ts';
+import { type BindMount, KERNEL_DIAG_MOUNTS } from '../types.ts';
 
 /** Metadata describing a quick-toggle character device passthrough option. */
 export interface CommonCharDevOption {
@@ -19,33 +19,36 @@ function isSameMountPath(a: BindMount, b: BindMount): boolean {
   return a.hostPath === b.hostPath && a.containerPath === b.containerPath;
 }
 
-/** Returns true if a bind mount targets any canonical L5 kernel diagnostic path. */
-export function isL5DiagMount(mount: BindMount): boolean {
-  return L5_DIAG_MOUNTS.some((l5) => l5.containerPath === mount.containerPath);
+/** Returns true if a bind mount targets any canonical kernel diagnostic path. */
+export function isKernelDiagMount(mount: BindMount): boolean {
+  return KERNEL_DIAG_MOUNTS.some((diag) => diag.containerPath === mount.containerPath);
 }
 
-/** Returns true when every canonical read-only L5 diagnostic mount is configured. */
-export function hasL5DiagMounts(mounts: readonly BindMount[]): boolean {
-  return L5_DIAG_MOUNTS.every((l5) =>
-    mounts.some((m) => isSameMountPath(l5, m) && m.readOnly === l5.readOnly),
+/** Returns true when every canonical read-only kernel diagnostic mount is configured. */
+export function hasKernelDiagMounts(mounts: readonly BindMount[]): boolean {
+  return KERNEL_DIAG_MOUNTS.every((diag) =>
+    mounts.some((m) => isSameMountPath(diag, m) && m.readOnly === diag.readOnly),
   );
 }
 
 /**
- * Merges or removes the canonical read-only L5 diagnostic mounts without
+ * Merges or removes the canonical read-only kernel diagnostic mounts without
  * modifying any other user-configured bind mounts.
  */
-export function toggleL5DiagMounts(mounts: readonly BindMount[], enabled: boolean): BindMount[] {
-  const custom = mounts.filter((m) => !isL5DiagMount(m)).map((m) => ({ ...m }));
+export function toggleKernelDiagMounts(
+  mounts: readonly BindMount[],
+  enabled: boolean,
+): BindMount[] {
+  const custom = mounts.filter((m) => !isKernelDiagMount(m)).map((m) => ({ ...m }));
   if (!enabled) {
     return custom;
   }
-  return [...custom, ...L5_DIAG_MOUNTS.map((m) => ({ ...m }))];
+  return [...custom, ...KERNEL_DIAG_MOUNTS.map((m) => ({ ...m }))];
 }
 
-/** Filters out canonical L5 diagnostic mounts, returning only user-defined bind mounts. */
+/** Filters out canonical kernel diagnostic mounts, returning only user-defined bind mounts. */
 export function getCustomMounts(mounts: readonly BindMount[]): BindMount[] {
-  return mounts.filter((m) => !isL5DiagMount(m));
+  return mounts.filter((m) => !isKernelDiagMount(m));
 }
 
 /** Toggles a character device entry while preserving order and any unknown entries. */

@@ -4,6 +4,7 @@ import {
   type ContainerServiceRuntime,
   type ContainerStatusSnapshot,
   type HudStateResult,
+  type InitMode,
   type KernelCapabilitiesResult,
   STRATA_PATHS,
   STRATA_PROTOCOL,
@@ -28,7 +29,7 @@ export interface MockStrataState {
   webStatus: WebStatusResult;
   webToken: string;
   sshKeys: string[];
-  dropbearLogs: string[];
+  containerLogs: string[];
   daemonLogs: string[];
   capabilities: KernelCapabilitiesResult;
   hud: HudStateResult;
@@ -73,6 +74,10 @@ export function createInitialMockState(): MockStrataState {
       primaryIpv4: '127.0.0.1',
       hostBridge: true,
       hostRuntime: false,
+      initMode: 'systemd',
+      defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+      uidMapStart: STRATA_PROTOCOL.DEFAULT_UID_MAP_START,
+      uidMapCount: STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
       uptimeMs: 920_000,
       restartCount: 0,
       activeLeases: 0,
@@ -108,6 +113,10 @@ export function createInitialMockState(): MockStrataState {
       fsckOnMount: true,
       noatime: true,
       initCommand: [],
+      initMode: 'systemd',
+      defaultUser: STRATA_PROTOCOL.DEFAULT_CONTAINER_USER,
+      uidMapStart: STRATA_PROTOCOL.DEFAULT_UID_MAP_START,
+      uidMapCount: STRATA_PROTOCOL.DEFAULT_UID_MAP_COUNT,
       services: [
         {
           id: 'rsshub',
@@ -173,10 +182,11 @@ export function createInitialMockState(): MockStrataState {
     },
     webToken: 'demo_preview_bearer_token_0123456789abcdef',
     sshKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockPreviewKeyStrata dev@workstation'],
-    dropbearLogs: [
-      '[12549] Not backgrounding',
-      `[12549] Listening on 0.0.0.0:${STRATA_PROTOCOL.DEFAULT_SSH_PORT} (key-only)`,
-      '[12610] Pubkey auth succeeded for root',
+    containerLogs: [
+      '[stage2] mounted USER_NS idmap + PID_NS + devpts newinstance',
+      '[systemd] systemd 255 running as PID 1 inside container',
+      `[sshd] Server listening on 0.0.0.0:${STRATA_PROTOCOL.DEFAULT_SSH_PORT} (public-key only)`,
+      `[sshd] Accepted publickey for ${STRATA_PROTOCOL.DEFAULT_CONTAINER_USER}`,
     ],
     daemonLogs: [
       '[stratad] listening on /data/adb/strata/run/strata.sock (uid=0)',
@@ -184,11 +194,11 @@ export function createInitialMockState(): MockStrataState {
       '[stratad] sideveil bridge connected',
     ],
     capabilities: {
-      kernelRelease: '6.6.56-android16-4k-gki',
-      pidNs: false,
-      ipcNs: false,
+      kernelRelease: '6.12.0-android16-gki-demo',
+      pidNs: true,
+      ipcNs: true,
       sysvIpc: false,
-      userNs: false,
+      userNs: true,
       netNs: true,
       overlayFs: true,
       fuseFs: true,
@@ -198,7 +208,11 @@ export function createInitialMockState(): MockStrataState {
       ioUring: true,
       kvm: false,
       devtmpfs: false,
-      systemdReady: false,
+      idmappedMounts: true,
+      tmpfsXattr: true,
+      posixMqueue: true,
+      containerExemptionPresent: true,
+      systemdReady: true,
       dockerReady: false,
     },
     hud: { enabled: false, clickThrough: false, isDark: true, sideveilConnected: true },
@@ -248,11 +262,23 @@ export function applyMockConfigPatch(
     config.imagePath = container.imagePath = params.imagePath;
   if (typeof params.mountDir === 'string') config.mountDir = container.mountDir = params.mountDir;
   if (typeof params.hostname === 'string') config.hostname = container.hostname = params.hostname;
+  if (typeof params.sshEnabled === 'boolean')
+    config.ssh.enabled = container.sshEnabled = params.sshEnabled;
   if (typeof params.sshPort === 'number') config.ssh.port = container.sshPort = params.sshPort;
   if (typeof params.hostBridge === 'boolean')
     config.hostBridge = container.hostBridge = params.hostBridge;
   if (typeof params.hostRuntime === 'boolean')
     config.hostRuntime = container.hostRuntime = params.hostRuntime;
+  if (params.initMode === 'systemd' || params.initMode === 'lightweight') {
+    const mode: InitMode = params.initMode;
+    config.initMode = container.initMode = mode;
+  }
+  if (typeof params.defaultUser === 'string' && params.defaultUser.trim())
+    config.defaultUser = container.defaultUser = params.defaultUser.trim();
+  if (typeof params.uidMapStart === 'number')
+    config.uidMapStart = container.uidMapStart = params.uidMapStart;
+  if (typeof params.uidMapCount === 'number')
+    config.uidMapCount = container.uidMapCount = params.uidMapCount;
   if (typeof params.noatime === 'boolean') config.noatime = params.noatime;
   if (Array.isArray(params.extraCharDevs)) config.extraCharDevs = params.extraCharDevs.map(String);
   if (Array.isArray(params.extraMounts)) {

@@ -1,4 +1,4 @@
-//! Visual capture, L1 WebView CDP debug/forward, and L4 atomic observe MCP handlers.
+//! Visual capture, WebView CDP debug/forward, and atomic observe MCP handlers.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,7 +26,7 @@ fn push_opt(cmd: &mut Vec<String>, flag: &str, val: Option<&str>) {
     }
 }
 
-/// Runs L3 visual capture, optional local pull, and optional inline base64 thumbnail extraction.
+/// Runs visual capture, optional local pull, and optional inline base64 thumbnail extraction.
 pub(crate) async fn handle_visual(reg: &DeviceRegistry, p: VisualCaptureParams) -> Value {
     let target = p.target.to_override();
     let want_inline = p.return_image.unwrap_or(false);
@@ -107,7 +107,7 @@ pub(crate) async fn handle_visual(reg: &DeviceRegistry, p: VisualCaptureParams) 
     res
 }
 
-/// Dispatches L1 WebView CDP (`list` / `eval` / `audit` / `console` / `forward`).
+/// Dispatches WebView CDP (`list` / `eval` / `audit` / `console` / `forward`).
 pub(crate) async fn handle_cdp(reg: &DeviceRegistry, p: CdpDebugParams) -> Value {
     let target = p.target.to_override();
     match p.action.as_str() {
@@ -257,7 +257,7 @@ fn build_observe_argv(p: ObserveStepParams) -> Result<(Vec<String>, RetryPolicy)
     Ok((cmd, policy))
 }
 
-/// Runs L4 atomic observe step with optional inline visual capture.
+/// Runs atomic observe step with optional inline visual capture.
 pub(crate) async fn handle_observe(reg: &DeviceRegistry, p: ObserveStepParams) -> Value {
     let target = p.target.to_override();
     let (cmd, policy) = match build_observe_argv(p) {
