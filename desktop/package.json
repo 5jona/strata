@@ -18,7 +18,7 @@
     "@gojona/config": "^0.4.1",
     "@gojona/ui": "^0.4.1",
     "@tauri-apps/api": "~2.11.0",
-    "@tauri-apps/plugin-clipboard-manager": "~2.3.3",
+    "@tauri-apps/plugin-clipboard-manager": "~2.5.0",
     "@tauri-apps/plugin-shell": "~2.3.6",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
