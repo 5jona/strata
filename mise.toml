@@ -20,6 +20,14 @@ run = "node scripts/bump-version.mjs"
 description = "Verify version and versionCode parity across all Strata targets and docs/CHANGELOG.md"
 run = "node scripts/bump-version.mjs --check"
 
+[tasks."scripts:check"]
+description = "Syntax-check all repository shell scripts and Python live-verification scripts"
+run = """
+set -euo pipefail
+bash -n scripts/*.sh scripts/lib/*.sh module/*.sh module/container/setup-container.sh
+python3 -m py_compile scripts/verify-live.py scripts/verify_live/*.py
+"""
+
 [tasks."contracts:gen"]
 description = "Regenerate Rust, TypeScript, and JSON Schema contracts from contracts/*.contract.json"
 run = "webui/node_modules/.bin/gojona-contracts-gen generate contracts/*.contract.json"
@@ -55,12 +63,23 @@ run = """
 set -euo pipefail
 pnpm check
 cargo fmt --check
-if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists webkit2gtk-4.1; then
+if [ "$(uname -s)" != "Linux" ]; then
   cargo clippy --workspace --all-targets -- -D warnings
   cargo test --workspace
-else
+elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists webkit2gtk-4.1; then
+  cargo clippy --workspace --all-targets -- -D warnings
+  cargo test --workspace
+elif [ "${STRATA_ALLOW_PARTIAL_DESKTOP_CHECK:-0}" = "1" ]; then
+  echo "[!] WARNING: STRATA_ALLOW_PARTIAL_DESKTOP_CHECK=1 — skipping strata-desktop (src-tauri) because pkg-config/webkit2gtk-4.1 is missing." >&2
   cargo clippy --all-targets -- -D warnings
   cargo test
+else
+  echo "[!] Error: pkg-config or webkit2gtk-4.1 dev headers are missing, so strata-desktop (src-tauri) cannot be checked locally." >&2
+  echo "    Refusing to silently pass a partial desktop check that omits CI's src-tauri Clippy/test gate." >&2
+  echo "    Install Tauri Linux dependencies once (Ubuntu 25+: libayatana-appindicator3-dev; Ubuntu <=24.04: libappindicator3-dev):" >&2
+  echo "      sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config" >&2
+  echo "    Or bypass explicitly (NOT equivalent to CI): STRATA_ALLOW_PARTIAL_DESKTOP_CHECK=1 mise run check" >&2
+  exit 1
 fi
 """
 
@@ -96,8 +115,8 @@ dir = "{{config_root}}/tools/strata-mcp"
 run = "cargo build --release"
 
 [tasks.check]
-description = "Run full version, contract, Rust, WebUI, and Desktop quality gates"
-depends = ["version:check", "contracts:check", "rust:check", "webui:check", "desktop:check"]
+description = "Run full version, contract, script, Rust, static musl, WebUI, and Desktop quality gates"
+depends = ["version:check", "contracts:check", "scripts:check", "rust:check", "build:debug-agent", "webui:check", "desktop:check"]
 
 [tasks.format]
 description = "Format all Rust workspaces with rustfmt"
