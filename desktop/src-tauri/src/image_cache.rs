@@ -174,6 +174,7 @@ pub(crate) async fn clear_image_cache(app: AppHandle) -> Result<ClearImageCacheR
         .map_err(|e| e.to_string())
 }
 
+#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub(crate) fn open_image_cache_dir(app: AppHandle) -> Result<String, String> {
     let dir = resolve_image_cache_dir(&app)?;
@@ -191,6 +192,7 @@ pub(crate) fn open_image_cache_dir(app: AppHandle) -> Result<String, String> {
     Ok(target)
 }
 
+#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub(crate) fn cancel_image_cache_job(
     state: tauri::State<'_, ImageCacheState>,

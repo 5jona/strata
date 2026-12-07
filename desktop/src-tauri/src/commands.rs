@@ -1,5 +1,8 @@
 //! Thin Tauri IPC command handlers delegating to `strata-desktop-core`.
 
+// Tauri v2 `#[tauri::command]` macros require owned `State<'_, T>`, `AppHandle`, and IPC arguments.
+#![allow(clippy::needless_pass_by_value)]
+
 use std::process::Command;
 use std::time::Duration;
 
