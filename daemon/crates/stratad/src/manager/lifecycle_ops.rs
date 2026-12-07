@@ -58,7 +58,7 @@ impl ContainerManager {
             )
         })
         .await
-        .map_err(|e| DaemonError::join("delete files join", e))??;
+        .map_err(|e| DaemonError::join("delete files join", &e))??;
 
         let new_default_container = self
             .config_store
@@ -134,7 +134,7 @@ impl ContainerManager {
             provision::resize::resize_ext4_image(&img, new_size_bytes)
         })
         .await
-        .map_err(|e| DaemonError::join("resize join", e))??;
+        .map_err(|e| DaemonError::join("resize join", &e))??;
 
         let mut restarted = false;
         if was_running {
@@ -206,7 +206,7 @@ impl ContainerManager {
             provision::clone::sparse_clone_image(&src_img, &dst_img, None)
         })
         .await
-        .map_err(|e| DaemonError::join("clone join", e))??;
+        .map_err(|e| DaemonError::join("clone join", &e))??;
 
         let image_path = target_cfg.image_path.clone();
         if let Err(err) = self
@@ -259,7 +259,7 @@ impl ContainerManager {
             res
         })
         .await
-        .map_err(|e| DaemonError::join("ssh-key remove join", e))??;
+        .map_err(|e| DaemonError::join("ssh-key remove join", &e))??;
 
         Ok(SshKeyRemoveResult {
             container: id,
@@ -279,7 +279,7 @@ impl ContainerManager {
         let lines =
             tokio::task::spawn_blocking(move || sync::read_log_tail(&path_for_read, max_lines))
                 .await
-                .map_err(|e| DaemonError::join("read daemon logs join", e))?;
+                .map_err(|e| DaemonError::join("read daemon logs join", &e))?;
         Ok(DaemonLogsResult {
             log_path: log_path.to_string_lossy().into_owned(),
             lines,

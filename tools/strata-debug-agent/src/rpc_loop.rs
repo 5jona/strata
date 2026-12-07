@@ -19,7 +19,7 @@ pub(crate) async fn run_serve_rpc() -> i32 {
             continue;
         }
         let resp = match serde_json::from_str::<Value>(trimmed) {
-            Ok(req) => handle_request(req).await,
+            Ok(req) => Box::pin(handle_request(req)).await,
             Err(err) => json!({
                 "jsonrpc": "2.0",
                 "id": Value::Null,
@@ -57,7 +57,7 @@ async fn handle_request(req: Value) -> Value {
             }
             match Cli::try_parse_from(argv) {
                 Ok(parsed) => {
-                    let result = crate::dispatch::dispatch(parsed.cmd).await;
+                    let result = Box::pin(crate::dispatch::dispatch(parsed.cmd)).await;
                     json!({"jsonrpc": "2.0", "id": id, "result": result})
                 }
                 Err(err) => json!({

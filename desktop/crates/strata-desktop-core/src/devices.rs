@@ -112,13 +112,7 @@ pub fn validate_device_profile(profile: &DeviceProfile) -> Result<(), DeviceStor
     }
     match profile.kind {
         DeviceKind::Adb => {
-            if profile
-                .serial
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or("")
-                .is_empty()
-            {
+            if profile.serial.as_deref().map_or("", str::trim).is_empty() {
                 return Err(DeviceStoreError::Validation(
                     "ADB device requires a non-empty serial".to_owned(),
                 ));

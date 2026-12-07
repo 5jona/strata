@@ -319,7 +319,7 @@ impl ContainerManager {
                 }
                 start
             }
-            None => next_uid_map_start_with_reserved(snapshot, guard.values(), span),
+            None => next_uid_map_start_with_reserved(snapshot, &guard, span),
         };
         guard.insert(
             container_id.to_owned(),
@@ -364,9 +364,9 @@ impl ContainerManager {
 /// Helper alias used by `supervisor` teardown return path.
 pub(crate) type StopOutcome = DaemonResult<StorageCleanupReport>;
 
-fn next_uid_map_start_with_reserved<'a>(
+fn next_uid_map_start_with_reserved(
     snapshot: &StrataConfig,
-    in_flight: impl Iterator<Item = &'a InFlightProvision> + Clone,
+    in_flight: &HashMap<String, InFlightProvision>,
     uid_count: u32,
 ) -> u32 {
     let mut candidate = DEFAULT_UID_MAP_START;
@@ -378,7 +378,7 @@ fn next_uid_map_start_with_reserved<'a>(
             let c_end = c.uid_map_start.saturating_add(c.uid_map_count);
             candidate < c_end && c.uid_map_start < cand_end
         });
-        let inflight_overlap = in_flight.clone().any(|v| {
+        let inflight_overlap = in_flight.values().any(|v| {
             let v_end = v.uid_range.0.saturating_add(v.uid_range.1);
             candidate < v_end && v.uid_range.0 < cand_end
         });

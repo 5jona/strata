@@ -142,7 +142,7 @@ impl ConfigStore {
         let to_persist = candidate.clone();
         tokio::task::spawn_blocking(move || persist_config(&path, &to_persist))
             .await
-            .map_err(|e| DaemonError::join("persist config join", e))?
+            .map_err(|e| DaemonError::join("persist config join", &e))?
             .map_err(DaemonError::Internal)?;
         *self.inner.write().await = candidate.clone();
         Ok(candidate)

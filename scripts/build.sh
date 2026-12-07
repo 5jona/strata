@@ -16,6 +16,8 @@ PACKAGE_NAME="strata.zip"
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER:-${ROOT_DIR}/scripts/aarch64-android-linker.sh}"
 export CC_aarch64_linux_android="${CC_aarch64_linux_android:-${ROOT_DIR}/scripts/aarch64-android-linker.sh}"
+export CC_aarch64_unknown_linux_musl="${CC_aarch64_unknown_linux_musl:-${ROOT_DIR}/scripts/aarch64-musl-cc.sh}"
+export AR_aarch64_unknown_linux_musl="${AR_aarch64_unknown_linux_musl:-${ROOT_DIR}/scripts/aarch64-musl-ar.sh}"
 
 run_in_env() {
     if command -v mise >/dev/null 2>&1; then

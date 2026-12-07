@@ -3,6 +3,7 @@ import { Copy, HardDrive, Play, RotateCw, Square } from 'lucide-react';
 import {
   buildSshCommand,
   formatBytes,
+  formatContainerError,
   formatUptime,
   PHASE_META,
   splitBytes,
@@ -17,6 +18,7 @@ export interface KsuOverviewTabProps {
   container: ContainerStatusSnapshot;
   containers: readonly ContainerStatusSnapshot[];
   selectedId: string | null;
+  userNsSupported?: boolean;
   busyKey: string | null;
   onSelectContainer: (containerId: string) => void;
   onLifecycle: (action: 'start' | 'stop' | 'restart') => Promise<void>;
@@ -25,6 +27,7 @@ export interface KsuOverviewTabProps {
   onDeleteContainer: (containerId: string, deleteImage: boolean) => Promise<void>;
   onCreateContainer: (containerId: string, options?: CreateContainerOptions) => Promise<void>;
   onCopyText: (text: string, label: string) => Promise<void>;
+  onOpenConfig?: () => void;
   onOpenSettings?: () => void;
 }
 
@@ -33,6 +36,7 @@ export function KsuOverviewTab({
   container,
   containers,
   selectedId,
+  userNsSupported,
   busyKey,
   onSelectContainer,
   onLifecycle,
@@ -41,6 +45,7 @@ export function KsuOverviewTab({
   onDeleteContainer,
   onCreateContainer,
   onCopyText,
+  onOpenConfig,
   onOpenSettings,
 }: KsuOverviewTabProps) {
   const phaseMeta = PHASE_META[container.phase];
@@ -81,6 +86,21 @@ export function KsuOverviewTab({
         />
       ) : null}
 
+      {userNsSupported === false && !container.hostRuntime ? (
+        <StatusBanner
+          tone="warning"
+          title="当前内核不支持 USER_NS 标准隔离"
+          description="该设备内核未开启 CONFIG_USER_NS。请更换支持 USER_NS 的内核，或前往「容器配置」开启宿主机直通并切换为轻量模式。"
+          action={
+            onOpenConfig ? (
+              <Button size="sm" variant="secondary" onClick={onOpenConfig}>
+                前往容器配置
+              </Button>
+            ) : null
+          }
+        />
+      ) : null}
+
       <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
         <div className="flex flex-col gap-3 md:col-span-5">
           <Card className="flex flex-col gap-3 p-4">
@@ -107,7 +127,11 @@ export function KsuOverviewTab({
             </div>
 
             {container.lastError ? (
-              <StatusBanner tone="danger" title="最近错误" description={container.lastError} />
+              <StatusBanner
+                tone="danger"
+                title="最近错误"
+                description={formatContainerError(container.lastError)}
+              />
             ) : null}
 
             <div className="grid grid-cols-3 gap-2">

@@ -248,3 +248,11 @@ export function validateFleetCreateInput(
   const sizeError = parsedSizeGb === null ? '磁盘上限需为 1–512 GB 整数' : null;
   return { effectiveId, parsedPort, parsedSizeGb, idError, portError, sizeError };
 }
+
+/** Translates technical container runtime errors (such as missing CONFIG_USER_NS) into actionable Chinese guidance. */
+export function formatContainerError(raw: string): string {
+  if (/CONFIG_USER_NS|CLONE_NEWUSER|userNs=false/i.test(raw)) {
+    return '当前内核未启用 CONFIG_USER_NS，标准隔离模式（USER_NS + systemd）无法启动容器。请刷入支持 USER_NS 的内核，或前往「容器配置 → 调试透传与内核诊断」开启「宿主机环境直通 (FullHostRuntime)」并将初始化模式切换为「轻量 (lightweight)」。';
+  }
+  return raw;
+}

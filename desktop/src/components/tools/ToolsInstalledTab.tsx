@@ -17,12 +17,7 @@ export interface ToolsInstalledTabProps {
   onUninstallVersion: (item: InstalledToolItem) => void;
   onUseVersion: (manager: ToolManagerKind, name: string, version: string, scope: 'global') => void;
   onOpenTerminal?: () => void;
-  onOpenVersionPicker: (
-    mode: 'install' | 'use',
-    manager: ToolManagerKind,
-    name: string,
-    ver?: string,
-  ) => void;
+  onOpenVersionPicker: (manager: ToolManagerKind, name: string, ver?: string) => void;
 }
 
 /** Manager-grouped installed tools list with on-demand update checks and upgrade actions. */

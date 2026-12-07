@@ -7,10 +7,8 @@ use strata_protocol::rpc::{
     ContainerCloneParams, ContainerCreateParams, ContainerDeleteParams, ContainerJobSelectorParams,
     ContainerResizeParams, ContainerSelectorParams, ContainerSetDefaultParams, DaemonLogsParams,
     DistroCatalogParams, ServiceLogsParams, ServiceSelectorParams, ServiceUpsertParams,
-    SshKeyRemoveParams, ToolsCacheCleanParams, ToolsConfigGetParams, ToolsConfigSetParams,
-    ToolsDoctorParams, ToolsInstallParams, ToolsListParams, ToolsStatusParams,
-    ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams, ToolsVersionsParams,
-    WebConfigureParams, methods,
+    SshKeyRemoveParams, ToolsListParams, ToolsStatusParams, ToolsUninstallParams,
+    ToolsUpgradeParams, ToolsUseParams, ToolsVersionsParams, WebConfigureParams, methods,
 };
 use strata_sys::kernel_caps;
 
@@ -29,7 +27,7 @@ impl Dispatcher {
             methods::DAEMON_CAPABILITIES => {
                 let caps = tokio::task::spawn_blocking(kernel_caps::probe_kernel_capabilities)
                     .await
-                    .map_err(|e| DaemonError::join("probe kernel caps join", e))?;
+                    .map_err(|e| DaemonError::join("probe kernel caps join", &e))?;
                 to_json(caps)?
             }
             methods::DAEMON_LOGS => {
@@ -122,18 +120,6 @@ impl Dispatcher {
                 let p: ToolsUseParams = parse_required_params(params)?;
                 to_json(self.tools.use_tool(p).await?)?
             }
-            methods::TOOLS_CONFIG_GET => {
-                let p: ToolsConfigGetParams = parse_optional_params(params)?;
-                to_json(self.tools.config_get(p).await?)?
-            }
-            methods::TOOLS_CONFIG_SET => {
-                let p: ToolsConfigSetParams = parse_required_params(params)?;
-                to_json(self.tools.config_set(p).await?)?
-            }
-            methods::TOOLS_INSTALL => {
-                let p: ToolsInstallParams = parse_required_params(params)?;
-                to_json(self.tools.install(p).await?)?
-            }
             methods::TOOLS_UNINSTALL => {
                 let p: ToolsUninstallParams = parse_required_params(params)?;
                 to_json(self.tools.uninstall(p).await?)?
@@ -141,14 +127,6 @@ impl Dispatcher {
             methods::TOOLS_UPGRADE => {
                 let p: ToolsUpgradeParams = parse_optional_params(params)?;
                 to_json(self.tools.upgrade(p).await?)?
-            }
-            methods::TOOLS_DOCTOR => {
-                let p: ToolsDoctorParams = parse_optional_params(params)?;
-                to_json(self.tools.doctor(p).await?)?
-            }
-            methods::TOOLS_CACHE_CLEAN => {
-                let p: ToolsCacheCleanParams = parse_optional_params(params)?;
-                to_json(self.tools.cache_clean(p).await?)?
             }
             _ => return Ok(None),
         };

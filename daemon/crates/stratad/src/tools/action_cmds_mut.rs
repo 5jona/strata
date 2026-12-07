@@ -263,32 +263,13 @@ fi"#
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::action_cmds::build_install_command;
 
     #[test]
-    fn install_and_uninstall_block_dangerous_packages_and_use_discovered_bins() {
+    fn uninstall_and_upgrade_block_protected_packages_and_use_discovered_bins() {
         let bins = LiveToolBins {
             mise: Some("/root/.local/bin/mise".to_owned()),
             uv: Some("/root/.local/bin/uv".to_owned()),
         };
-        assert!(
-            build_install_command(
-                ToolManagerKind::Apt,
-                &["openssh-server".to_owned()],
-                true,
-                &bins
-            )
-            .is_ok()
-        );
-        assert!(
-            build_install_command(
-                ToolManagerKind::Mise,
-                &["node;rm -rf /".to_owned()],
-                true,
-                &bins,
-            )
-            .is_err()
-        );
         assert!(
             build_uninstall_command(ToolManagerKind::Apt, &["openssh-server".to_owned()], &bins)
                 .is_err()
@@ -296,16 +277,9 @@ mod tests {
         assert!(
             build_uninstall_command(ToolManagerKind::Apt, &["sudo".to_owned()], &bins).is_err()
         );
-        let cmd = build_install_command(
-            ToolManagerKind::Mise,
-            &["python@3.12".to_owned()],
-            true,
-            &bins,
-        )
-        .expect("valid mise install");
-        assert_eq!(
-            cmd,
-            vec!["/root/.local/bin/mise", "use", "-g", "--yes", "python@3.12"]
+        assert!(
+            build_uninstall_command(ToolManagerKind::Mise, &["node;rm -rf /".to_owned()], &bins,)
+                .is_err()
         );
 
         let pinned_uninst =

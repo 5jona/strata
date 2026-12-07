@@ -104,7 +104,7 @@ pub(crate) async fn run_host(args: &[&str], input: Option<&[u8]>, timeout: Durat
     run_command(&mut cmd, input, timeout).await
 }
 
-/// Executes a command in the local container environment.
+/// Executes a command in the local container environment with unified system + user `PATH`.
 pub(crate) async fn run_local(
     program: &str,
     args: &[&str],
@@ -113,6 +113,9 @@ pub(crate) async fn run_local(
 ) -> CmdOutput {
     let mut cmd = Command::new(program);
     cmd.args(args);
+    if !is_direct_host() {
+        cmd.env("PATH", crate::env_probe::build_unified_container_path());
+    }
     run_command(&mut cmd, input, timeout).await
 }
 
@@ -201,8 +204,7 @@ pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(parent)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let tmp = parent.join(format!(".strata-tmp-{}-{stamp}", std::process::id()));
     let mut file = std::fs::File::create(&tmp)?;
     file.write_all(data)?;

@@ -33,7 +33,7 @@ pub(super) async fn query_versions(
     let mount_dir = PathBuf::from(&cfg.mount_dir);
     let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
         .await
-        .map_err(|e| DaemonError::join("tools.versions env join", e))?;
+        .map_err(|e| DaemonError::join("tools.versions env join", &e))?;
 
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
     let versions = match params.manager {
@@ -150,7 +150,7 @@ pub(super) async fn use_version(
     let mount_dir = PathBuf::from(&cfg.mount_dir);
     let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
         .await
-        .map_err(|e| DaemonError::join("tools.use env join", e))?;
+        .map_err(|e| DaemonError::join("tools.use env join", &e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
     let target_user = resolve_tool_user(&cfg);
     let user_home = resolve_tool_home(&cfg);

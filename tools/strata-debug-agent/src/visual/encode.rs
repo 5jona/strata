@@ -30,8 +30,9 @@ pub(crate) fn downscale_rgba(frame: &RawFrame, max_width: Option<u32>) -> Result
         return Ok(frame.clone());
     }
     let dst_w = mw;
-    let dst_h =
-        (((frame.height as f64) * (dst_w as f64) / (frame.width as f64)).round() as u32).max(1);
+    let dst_h = ((f64::from(frame.height) * f64::from(dst_w) / f64::from(frame.width)).round()
+        as u32)
+        .max(1);
 
     let src = Image::from_vec_u8(
         frame.width,

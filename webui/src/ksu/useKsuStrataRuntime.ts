@@ -138,12 +138,14 @@ export function useKsuStrataRuntime() {
     setLastError(null);
     loadedTabsRef.current.clear();
     try {
-      const [summary, list] = await Promise.all([
+      const [summary, list, capsRes] = await Promise.all([
         invokeStrataKsuRpc(bridge, STRATA_METHODS.DAEMON_STATUS),
         invokeStrataKsuRpc(bridge, STRATA_METHODS.CONTAINER_LIST),
+        invokeStrataKsuRpc(bridge, STRATA_METHODS.DAEMON_CAPABILITIES).catch(() => null),
       ]);
       setDaemon(summary);
       setContainers(list);
+      if (capsRes) setCapabilities(capsRes);
 
       const nextId =
         list.find((c) => c.id === selectedIdRef.current)?.id ??

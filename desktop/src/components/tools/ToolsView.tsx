@@ -102,8 +102,8 @@ export function ToolsView({
           onUninstallVersion={data.uninstallToolVersion}
           onUseVersion={data.switchToolVersion}
           {...(onOpenTerminal ? { onOpenTerminal: () => onOpenTerminal(selectedContainer) } : {})}
-          onOpenVersionPicker={(mode, manager, name, ver) =>
-            setPickerTarget({ mode, manager, name, ...(ver ? { defaultVersion: ver } : {}) })
+          onOpenVersionPicker={(manager, name, ver) =>
+            setPickerTarget({ manager, name, ...(ver ? { defaultVersion: ver } : {}) })
           }
         />
       </div>
@@ -124,7 +124,6 @@ export function ToolsView({
         transport={transport}
         busy={data.busy}
         onClose={() => setPickerTarget(null)}
-        onInstallVersion={(manager, spec, pin) => data.installTools(manager, [spec], pin)}
         onUseVersion={data.switchToolVersion}
       />
     </div>

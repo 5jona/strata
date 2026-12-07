@@ -1,4 +1,4 @@
-import { Badge, Button, Card, SettingRow, Switch } from '@gojona/ui';
+import { Badge, Button, Card, SettingRow, StatusBanner, Switch } from '@gojona/ui';
 import { Cpu, Save } from 'lucide-react';
 import {
   COMMON_DEBUG_CHAR_DEVS,
@@ -14,6 +14,8 @@ import type { BindMount } from '../types.ts';
 export interface DebugPassthroughCardProps {
   hostRuntime: boolean;
   onHostRuntimeChange: (next: boolean) => void;
+  userNsSupported?: boolean;
+  onEnableCompatMode?: () => void;
   extraCharDevs: readonly string[];
   onExtraCharDevsChange: (next: string[]) => void;
   extraMounts: readonly BindMount[];
@@ -27,6 +29,8 @@ export interface DebugPassthroughCardProps {
 export function DebugPassthroughCard({
   hostRuntime,
   onHostRuntimeChange,
+  userNsSupported,
+  onEnableCompatMode,
   extraCharDevs,
   onExtraCharDevsChange,
   extraMounts,
@@ -66,6 +70,26 @@ export function DebugPassthroughCard({
           />
         }
       />
+
+      {userNsSupported === false && !hostRuntime ? (
+        <StatusBanner
+          tone="warning"
+          title="当前内核缺少 CONFIG_USER_NS"
+          description="标准隔离无法使用 USER_NS。可切换兼容模式后点击「保存配置」再重启容器。"
+          action={
+            onEnableCompatMode ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={disabled}
+                onClick={onEnableCompatMode}
+              >
+                切换为兼容模式 (FullHostRuntime + 轻量)
+              </Button>
+            ) : null
+          }
+        />
+      ) : null}
 
       <div className="gk-divider" />
 

@@ -17,8 +17,7 @@ const SYS_MOUNT_SETATTR: libc::c_long = 442;
 #[must_use]
 pub fn probe_kernel_capabilities() -> KernelCapabilitiesResult {
     let kernel_release = fs::read_to_string("/proc/sys/kernel/osrelease")
-        .map(|s| s.trim().to_owned())
-        .unwrap_or_else(|_| "unknown".to_owned());
+        .map_or_else(|_| "unknown".to_owned(), |s| s.trim().to_owned());
 
     let filesystems = fs::read_to_string("/proc/filesystems")
         .map(|s| parse_proc_filesystems(&s))

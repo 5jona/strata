@@ -1,12 +1,10 @@
-//! Pure validation, protected package checks, and secret redaction for container tool management.
+//! Pure validation and protected package checks for container tool management.
 
 use thiserror::Error;
 
 use crate::rpc::ToolManagerKind;
 
 const MAX_SPEC_LEN: usize = 160;
-const MAX_URL_LEN: usize = 256;
-const MAX_SECRET_LEN: usize = 256;
 
 /// Core system/transport packages protected against accidental uninstall via UI/RPC.
 const PROTECTED_UNINSTALL_PACKAGES: [&str; 8] = [
@@ -20,7 +18,7 @@ const PROTECTED_UNINSTALL_PACKAGES: [&str; 8] = [
     "bash",
 ];
 
-/// Validation errors for tool package specs, mirror URLs, and credentials.
+/// Validation errors for tool package specs.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ToolValidationError {
     #[error("package list must not be empty")]
@@ -29,12 +27,6 @@ pub enum ToolValidationError {
     InvalidPackageSpec(String, &'static str),
     #[error("package '{0}' is protected ({1})")]
     ForbiddenPackage(String, &'static str),
-    #[error("invalid URL '{0}': {1}")]
-    InvalidUrl(String, &'static str),
-    #[error("invalid secret token: {0}")]
-    InvalidSecret(&'static str),
-    #[error("invalid release age '{0}': expected duration like 24h, 7d, or 0s")]
-    InvalidReleaseAge(String),
 }
 
 /// Validates a package specification for `manager`, rejecting shell metacharacters,
@@ -157,101 +149,6 @@ pub fn validate_package_list(
         .iter()
         .map(|p| validate_package_spec(manager, p, is_install))
         .collect()
-}
-
-/// Validates an HTTP/HTTPS mirror or proxy URL without whitespace or control characters.
-pub fn validate_http_url(raw: &str) -> Result<String, ToolValidationError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_URL_LEN {
-        return Err(ToolValidationError::InvalidUrl(
-            raw.to_owned(),
-            "must be 1..=256 characters",
-        ));
-    }
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
-        return Err(ToolValidationError::InvalidUrl(
-            trimmed.to_owned(),
-            "must start with https:// or http://",
-        ));
-    }
-    if trimmed.bytes().any(|b| {
-        b.is_ascii_whitespace()
-            || b.is_ascii_control()
-            || matches!(b, b'\'' | b'"' | b'$' | b'`' | b';' | b'\\')
-    }) {
-        return Err(ToolValidationError::InvalidUrl(
-            trimmed.to_owned(),
-            "contains disallowed characters",
-        ));
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Validates a proxy / no_proxy list string.
-pub fn validate_proxy_list(raw: &str) -> Result<String, ToolValidationError> {
-    let trimmed = raw.trim();
-    if trimmed.len() > MAX_URL_LEN {
-        return Err(ToolValidationError::InvalidUrl(
-            trimmed.to_owned(),
-            "exceeds 256 characters",
-        ));
-    }
-    if !trimmed.bytes().all(|b| {
-        b.is_ascii_alphanumeric() || matches!(b, b'.' | b',' | b':' | b'-' | b'_' | b'/' | b'*')
-    }) {
-        return Err(ToolValidationError::InvalidUrl(
-            trimmed.to_owned(),
-            "invalid characters in no_proxy list",
-        ));
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Validates a GitHub/registry token secret string.
-pub fn validate_token_secret(raw: &str) -> Result<String, ToolValidationError> {
-    let trimmed = raw.trim();
-    if trimmed.len() > MAX_SECRET_LEN {
-        return Err(ToolValidationError::InvalidSecret("exceeds 256 characters"));
-    }
-    if !trimmed
-        .bytes()
-        .all(|b| b.is_ascii_graphic() && !matches!(b, b'\'' | b'"' | b'\\' | b'$' | b'`'))
-    {
-        return Err(ToolValidationError::InvalidSecret(
-            "must contain only printable ASCII characters without quotes or escapes",
-        ));
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Validates a `minimum_release_age` duration string (`0s`, `24h`, `7d`, `1mo`, `1y`).
-pub fn validate_release_age(raw: &str) -> Result<String, ToolValidationError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 16
-        || !trimmed
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
-        return Err(ToolValidationError::InvalidReleaseAge(raw.to_owned()));
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Masks a secret token for safe API/UI display (never exposing full credentials).
-#[must_use]
-pub fn redact_secret(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let chars: Vec<char> = trimmed.chars().collect();
-    if chars.len() <= 8 {
-        return "****".to_owned();
-    }
-    let head: String = chars[..4].iter().collect();
-    let tail: String = chars[chars.len() - 4..].iter().collect();
-    format!("{head}...{tail}")
 }
 
 fn normalize_package_base(spec: &str) -> String {

@@ -272,7 +272,7 @@ impl Dispatcher {
             methods::HUD_STATE => to_json(self.sideveil.hud_state()),
             methods::HUD_SET => {
                 let p: HudSetParams = parse_optional_params(params)?;
-                to_json(self.sideveil.update_hud(p))
+                to_json(self.sideveil.update_hud(&p))
             }
             methods::EVENTS_SUBSCRIBE => to_json(EventsSubscribeResult { subscribed: true }),
             other => match self.dispatch_extended(other, params).await? {

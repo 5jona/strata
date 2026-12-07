@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -81,7 +82,7 @@ pub(super) fn launch_and_supervise_host_runtime_pid1(
             let pidfd = PidFd::open(ns_pid).map_err(RuntimeError::from_sys)?;
             report_ready_pid_and_fd(ready_fd, ns_pid, None);
             close_optional_fd(err_fd);
-            supervise_ns_pid(pidfd, ns_pid, spec.init_mode)
+            supervise_ns_pid(&pidfd, ns_pid, spec.init_mode)
         }
     }
 }
@@ -263,7 +264,6 @@ fn exec_pid1_or_session(
             .find(|p| Path::new(p).is_file())
     {
         let _ = std::env::set_current_dir("/");
-        use std::os::unix::process::CommandExt;
         let mut cmd = Command::new(init_bin);
         cmd.arg0("init")
             .env_clear()
@@ -353,5 +353,5 @@ fn run_parent_reaper(
     drop(tun_fd);
     // Close `err_fd` before blocking in `supervise_ns_pid` so `stratad` sees EOF without deadlock.
     close_optional_fd(err_fd);
-    supervise_ns_pid(pidfd, ns_pid, spec.init_mode)
+    supervise_ns_pid(&pidfd, ns_pid, spec.init_mode)
 }

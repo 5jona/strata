@@ -61,7 +61,7 @@ pub(super) async fn query_list(
     let mount_dir = PathBuf::from(&cfg.mount_dir);
     let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
         .await
-        .map_err(|e| DaemonError::join("tools.list env join", e))?;
+        .map_err(|e| DaemonError::join("tools.list env join", &e))?;
 
     let disc = discover_runtime_managers(tools, &container, ns_pid, &cfg, &env).await;
     let mut items: Vec<InstalledToolItem> = Vec::new();

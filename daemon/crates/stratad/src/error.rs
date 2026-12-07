@@ -52,7 +52,7 @@ impl From<ConfigValidationError> for DaemonError {
 impl DaemonError {
     /// Wraps a `tokio::task::JoinError` as an internal daemon error preserving the operation label.
     #[must_use]
-    pub(crate) fn join(label: impl std::fmt::Display, err: tokio::task::JoinError) -> Self {
+    pub(crate) fn join(label: &str, err: &tokio::task::JoinError) -> Self {
         Self::Internal(format!("{label}: {err}"))
     }
 

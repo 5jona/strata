@@ -72,7 +72,7 @@ impl ConfigStore {
         let path = self.path.clone();
         let raw = tokio::task::spawn_blocking(move || fs::read_to_string(&path))
             .await
-            .map_err(|e| DaemonError::join("read config join", e))?
+            .map_err(|e| DaemonError::join("read config join", &e))?
             .map_err(|e| DaemonError::Internal(format!("read '{}': {e}", self.path.display())))?;
         let parsed: StrataConfig = serde_json::from_str(&raw)
             .map_err(|e| DaemonError::InvalidParams(format!("parse config: {e}")))?;
@@ -164,7 +164,7 @@ impl ConfigStore {
         let to_persist = candidate.clone();
         tokio::task::spawn_blocking(move || persist_config(&path, &to_persist))
             .await
-            .map_err(|e| DaemonError::join("persist config join", e))?
+            .map_err(|e| DaemonError::join("persist config join", &e))?
             .map_err(DaemonError::Internal)?;
 
         let updated = candidate

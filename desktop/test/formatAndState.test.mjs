@@ -10,6 +10,7 @@ import {
 import { canonicalPubkeyMaterial, deduplicateLocalSshKeys } from '../src/components/sshKeyUtils.ts';
 import {
   formatBytes,
+  formatContainerError,
   formatEnvLines,
   formatSshCommand,
   formatSshConfigSnippet,
@@ -266,4 +267,10 @@ test('sshKeyUtils deduplicates identical key material across local and WSL sourc
   ]);
   assert.equal(deduped.length, 1);
   assert.deepEqual(deduped[0].sources, ['本机', 'WSL (DistroA)']);
+
+  assert.match(
+    formatContainerError('userns helper failed to unshare CLONE_NEWUSER'),
+    /CONFIG_USER_NS/,
+  );
+  assert.equal(formatContainerError('other error'), 'other error');
 });

@@ -47,7 +47,7 @@ pub(super) fn create_userns_fd(uid_base: u32, uid_count: u32) -> RuntimeResult<O
             if n == 0 || ready_byte[0] != 1 {
                 let _ = namespace::waitpid_status(helper_pid);
                 return Err(RuntimeError::InvalidArgument(
-                    "userns helper failed to unshare CLONE_NEWUSER".to_owned(),
+                    "kernel lacks CONFIG_USER_NS support (unshare CLONE_NEWUSER failed); use a USER_NS-enabled kernel or enable hostRuntime (lightweight fallback)".to_owned(),
                 ));
             }
 

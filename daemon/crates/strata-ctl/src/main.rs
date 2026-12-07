@@ -267,9 +267,8 @@ Commands:
   compact                     Run native FITRIM ioctl to reclaim sparse image blocks
   fsck                        Stop container and run e2fsck -f -y on rootfs image
   backup [out.img.gz]         Stop container and write atomic gzip-compressed backup
-  tools <action> [args...]    Manage discovered toolchains, mirrors, and doctor checks
-                                status | list | config | install | uninstall
-                                upgrade | doctor | cache-clean
+  tools <action> [args...]    Inspect and maintain discovered container tools
+                                status | list | uninstall | upgrade
   config <action> [value]     Inspect or update container configuration:
                                 show | reload | set-image | set-mount | set-hostname | set-port
                                 set-init-mode <systemd|lightweight> | set-default-user <name>

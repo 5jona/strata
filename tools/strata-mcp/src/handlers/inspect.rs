@@ -163,25 +163,12 @@ pub(crate) async fn handle_system(reg: &DeviceRegistry, p: SystemInspectParams) 
     let target = p.target.to_override();
     let mut cmd = vec!["strata-debug".to_owned(), "system".to_owned()];
     match p.mode.as_str() {
-        "ksu_modules" => cmd.extend(["ksu".to_owned(), "modules".to_owned()]),
-        "inputs" => cmd.extend(["ksu".to_owned(), "inputs".to_owned()]),
+        "inputs" => cmd.push("inputs".to_owned()),
         "sysfs" => {
             let Some(path) = p.path.filter(|s| !s.trim().is_empty()) else {
                 return json!({"ok": false, "error": "path is required for system_inspect(mode='sysfs')"});
             };
-            cmd.extend(["ksu".to_owned(), "sysfs".to_owned(), path]);
-        }
-        "lsposed_modules" => {
-            cmd.extend(["lsposed".to_owned(), "modules".to_owned()]);
-            push_opt(&mut cmd, "--module", p.module.as_deref());
-        }
-        "lsposed_logs" => {
-            cmd.extend(["lsposed".to_owned(), "logs".to_owned()]);
-            push_opt(&mut cmd, "--module", p.module.as_deref());
-            push_opt(&mut cmd, "--grep", p.grep.as_deref());
-            if let Some(l) = p.limit {
-                cmd.extend(["--limit".to_owned(), l.to_string()]);
-            }
+            cmd.extend(["sysfs".to_owned(), path]);
         }
         "pstore" => {
             cmd.push("pstore".to_owned());

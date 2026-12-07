@@ -2,10 +2,7 @@
 
 mod tools;
 
-pub(crate) use tools::{
-    print_tools_cache_clean, print_tools_config, print_tools_doctor, print_tools_list,
-    print_tools_status,
-};
+pub(crate) use tools::{print_tools_list, print_tools_status};
 
 use strata_protocol::rpc::{
     BackupResult, CompactResult, ContainerLogsResult, FsckResult, SshKeysResult,

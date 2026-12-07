@@ -1,7 +1,6 @@
 //! Read-only kernel diagnostics: pstore ramoops, dmesg, tracefs, and bpftrace presets.
 
 pub(crate) mod android;
-pub(crate) mod lsposed;
 pub(crate) mod parsers;
 
 use std::path::Path;
@@ -10,9 +9,9 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::{Value, json};
 
+use crate::env_probe::find_in_container_path;
 use crate::host::{host_exec_available, run_host, run_local, tail_chars};
-pub(crate) use android::{inspect_ksu, sqlite_inspect};
-pub(crate) use lsposed::inspect_lsposed;
+pub(crate) use android::{inspect_inputs, inspect_sysfs, sqlite_inspect};
 use parsers::parse_pstore_text;
 
 const KERNEL_DIAG_HINT: &str =
@@ -119,14 +118,11 @@ pub(crate) fn inspect_tracing(tracing_dir: &str, limit: usize) -> Value {
     let tdir = Path::new(tracing_dir);
     let btf = Path::new("/sys/kernel/btf/vmlinux").exists();
     let tracefs = tdir.join("current_tracer").exists();
-    let bpffs = std::fs::read_to_string("/proc/mounts")
-        .map(|m| {
-            m.lines()
-                .any(|l| l.contains(" /sys/fs/bpf ") && l.contains(" bpf "))
-        })
-        .unwrap_or(false);
-    let bpftrace =
-        Path::new("/usr/bin/bpftrace").exists() || Path::new("/usr/local/bin/bpftrace").exists();
+    let bpffs = std::fs::read_to_string("/proc/mounts").is_ok_and(|m| {
+        m.lines()
+            .any(|l| l.contains(" /sys/fs/bpf ") && l.contains(" bpf "))
+    });
+    let bpftrace = find_in_container_path("bpftrace").is_some();
 
     let caps =
         json!({"btfVmlinux": btf, "tracefs": tracefs, "bpffsMounted": bpffs, "bpftrace": bpftrace});
@@ -150,12 +146,9 @@ pub(crate) fn inspect_tracing(tracing_dir: &str, limit: usize) -> Value {
     })
 }
 
-/// Runs a bounded read-only `bpftrace` kernel probe preset (`guard-audit`, `net-uid`, `sched-lat`).
+/// Runs a bounded read-only `bpftrace` kernel probe preset (`net-uid`, `sched-lat`).
 pub(crate) async fn run_kernel_probe(preset: &str, duration_sec: u64) -> Value {
     let prog = match preset {
-        "guard-audit" => {
-            "tracepoint:syscalls:sys_enter_setgid,tracepoint:syscalls:sys_enter_setresgid,tracepoint:syscalls:sys_enter_execve { @[probe, comm, uid] = count(); }"
-        }
         "net-uid" => {
             "kprobe:tcp_v4_connect,kprobe:tcp_v6_connect,kprobe:tcp_retransmit_skb { @[func, uid, comm] = count(); }"
         }
@@ -177,7 +170,7 @@ pub(crate) async fn run_kernel_probe(preset: &str, duration_sec: u64) -> Value {
     )
     .await;
     if res.code == 127 {
-        return json!({"ok": true, "available": false, "preset": preset, "reason": "bpftrace not installed; run setup-container.sh --debug-profile"});
+        return json!({"ok": true, "available": false, "preset": preset, "reason": "bpftrace not installed in container"});
     }
     json!({
         "ok": res.ok(), "available": true, "backend": "bpftrace", "preset": preset,

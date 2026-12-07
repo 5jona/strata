@@ -170,7 +170,7 @@ impl ContainerManager {
         let mdir = self.module_dir.clone();
         tokio::task::spawn_blocking(move || storage::mount_rootfs(&mount_cfg, mdir.as_deref()))
             .await
-            .map_err(|e| DaemonError::join(format!("{kind} mount join"), e))??;
+            .map_err(|e| DaemonError::join(&format!("{kind} mount join"), &e))??;
         Ok(())
     }
 

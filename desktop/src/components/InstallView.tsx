@@ -1,8 +1,12 @@
-import { Badge, Button } from '@gojona/ui';
+import { Badge, Button, StatusBanner } from '@gojona/ui';
 import { ArrowLeft, Copy, Download, FolderUp, Link2 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { StrataTransport } from '../transport/httpWsTransport.ts';
-import type { ContainerJobProgressPayload, ContainerStatusSnapshot } from '../types/protocol.ts';
+import type {
+  ContainerJobProgressPayload,
+  ContainerStatusSnapshot,
+  KernelCapabilitiesResult,
+} from '../types/protocol.ts';
 import { InstallConfigForm } from './install/InstallConfigForm.tsx';
 import { InstallSourceSelector } from './install/InstallSourceSelector.tsx';
 import { parsePublicKeysInput, suggestContainerId } from './install/installHelpers.ts';
@@ -11,6 +15,7 @@ import { ProvisionJobsBanner } from './ProvisionJobsBanner.tsx';
 
 export interface InstallViewProps {
   transport: StrataTransport | null;
+  capabilities?: KernelCapabilitiesResult | null;
   containers?: ContainerStatusSnapshot[];
   activeJobs: ContainerJobProgressPayload[];
   onDismissJob?: (jobId: string) => void;
@@ -28,6 +33,7 @@ export interface InstallViewProps {
 /** Unified 4-source container provisioning screen with step cards & sticky glass action footer. */
 export function InstallView({
   transport,
+  capabilities,
   containers = [],
   activeJobs,
   onDismissJob,
@@ -131,6 +137,14 @@ export function InstallView({
             </div>
           </div>
         </div>
+
+        {capabilities && !capabilities.userNs && (
+          <StatusBanner
+            tone="warning"
+            title="目标设备内核未启用 CONFIG_USER_NS"
+            description="标准隔离（USER_NS + systemd）需要开启 CONFIG_USER_NS 的内核。创建完成后若启动失败，请刷新支持 USER_NS 的内核，或在 KernelSU WebUI 容器配置中开启宿主机直通并切换为 lightweight 模式。"
+          />
+        )}
 
         <ProvisionJobsBanner
           transport={transport}

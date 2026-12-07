@@ -18,6 +18,7 @@ import {
   buildSshCommand,
   buildTaskCommand,
   formatBytes,
+  formatContainerError,
   formatMaintenanceToast,
   formatUptime,
   isValidContainerId,
@@ -299,4 +300,14 @@ test('container fleet helpers validate ids/sizes and suggest unoccupied names/po
     'bash scripts/bootstrap-device.sh --container dev --ssh-port 2223',
   );
   assert.equal(buildBootstrapCommand('main'), 'bash scripts/bootstrap-device.sh --container main');
+
+  assert.match(
+    formatContainerError('userns helper failed to unshare CLONE_NEWUSER'),
+    /CONFIG_USER_NS/,
+  );
+  assert.match(
+    formatContainerError('kernel does not support CONFIG_USER_NS (userNs=false)'),
+    /FullHostRuntime/,
+  );
+  assert.equal(formatContainerError('custom runtime error'), 'custom runtime error');
 });

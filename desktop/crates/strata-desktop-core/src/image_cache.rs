@@ -75,8 +75,7 @@ pub struct ClearImageCacheResult {
 pub fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// Normalizes and validates an optional SHA-256 hex digest.
@@ -150,8 +149,9 @@ pub fn derive_cache_filename(key: &str, filename_hint: &str, download_url: &str)
     let prefix = clean_stem.trim_matches(['.', '_']);
     let short_hash = key
         .split_once('-')
-        .map(|(_, rest)| &rest[..rest.len().min(12)])
-        .unwrap_or(&key[..key.len().min(12)]);
+        .map_or(&key[..key.len().min(12)], |(_, rest)| {
+            &rest[..rest.len().min(12)]
+        });
     if prefix.is_empty() {
         format!("{key}{ext}")
     } else {

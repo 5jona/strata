@@ -59,16 +59,16 @@ pub fn run_enter_from_fd(
         spec_pipe::mark_cloexec(fd)?;
     }
     let spec: EnterSpec = spec_pipe::read_spec_fd(spec_fd)?;
-    run_enter_with_pty(spec, err_fd, pty_sock)
+    run_enter_with_pty(&spec, err_fd, pty_sock)
 }
 
 /// Joins the target container's cgroup and namespaces directly (`strata enter` / `exec` / `py`).
-pub fn run_enter(spec: EnterSpec) -> RuntimeResult<Infallible> {
+pub fn run_enter(spec: &EnterSpec) -> RuntimeResult<Infallible> {
     run_enter_with_pty(spec, None, None)
 }
 
 fn run_enter_with_pty(
-    spec: EnterSpec,
+    spec: &EnterSpec,
     err_fd: Option<RawFd>,
     pty_sock: Option<RawFd>,
 ) -> RuntimeResult<Infallible> {
@@ -98,7 +98,7 @@ fn run_enter_with_pty(
                 report_child_error(err_fd, &err.to_string());
             }
             restore_signal_mask(&prev_mask);
-            let Err(err) = run_entered_child(&spec, pty_sock);
+            let Err(err) = run_entered_child(spec, pty_sock);
             report_child_error(err_fd, &err.to_string());
         }
         Some(pid_b) => {

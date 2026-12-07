@@ -159,7 +159,7 @@ impl UInputTouch {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
         let sec = now.as_secs() as libc::c_long;
-        let usec = now.subsec_micros() as libc::c_long;
+        let usec = libc::c_long::from(now.subsec_micros());
         let mut raw = Vec::with_capacity(events.len() * std::mem::size_of::<InputEvent>());
         for &(ev_type, code, value) in events {
             let ev = InputEvent {

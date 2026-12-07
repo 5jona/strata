@@ -69,15 +69,3 @@ fn allows_standard_linux_packages_and_protects_core_runtime_uninstall() {
         assert!(matches!(err, ToolValidationError::ForbiddenPackage(_, _)));
     }
 }
-
-#[test]
-fn redacts_secrets_and_validates_urls() {
-    assert_eq!(redact_secret(""), "");
-    assert_eq!(redact_secret("short"), "****");
-    assert_eq!(redact_secret("ghp_1234567890abcd"), "ghp_...abcd");
-    assert!(validate_http_url("https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports").is_ok());
-    assert!(validate_http_url("ftp://example.com").is_err());
-    assert!(validate_http_url("https://example.com/$(id)").is_err());
-    assert!(validate_token_secret("ghp_validToken_123").is_ok());
-    assert!(validate_token_secret("bad token\n").is_err());
-}

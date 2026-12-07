@@ -71,7 +71,7 @@ pub(crate) fn run_interactive(
                 pty_cols: None,
                 pty_rows: None,
             };
-            match strata_runtime::run_enter(spec) {
+            match strata_runtime::run_enter(&spec) {
                 Ok(never) => match never {},
                 Err(err) => Err(format!("failed to enter container: {err}")),
             }

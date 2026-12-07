@@ -244,24 +244,6 @@
         { "name": "Global" },
         { "name": "Home" }
       ]
-    },
-    "ToolMirrorPreset": {
-      "doc": "Mirror configuration preset for mise, apt, uv, npm, and cargo.",
-      "renameAll": "snake_case",
-      "variants": [
-        { "name": "Tuna" },
-        { "name": "Official" },
-        { "name": "Custom" }
-      ]
-    },
-    "ToolDiagnosticStatus": {
-      "doc": "Health check severity for container layout and tool diagnostics.",
-      "renameAll": "snake_case",
-      "variants": [
-        { "name": "Ok" },
-        { "name": "Warn" },
-        { "name": "Error" }
-      ]
     }
   },
   "structs": {
@@ -1206,8 +1188,6 @@
         { "name": "strata_debug", "type": { "ref": "ToolManagerHealth" } },
         { "name": "installed_tool_count", "type": "usize" },
         { "name": "outdated_tool_count", "type": "usize", "optional": true, "skipSerializingIfNone": true },
-        { "name": "mirror_preset", "type": { "ref": "ToolMirrorPreset" } },
-        { "name": "has_github_token", "type": "bool" },
         { "name": "cache_bytes", "type": "u64" },
         { "name": "installs_bytes", "type": "u64" }
       ]
@@ -1256,76 +1236,6 @@
         { "name": "outdated_warning", "type": "string", "optional": true, "skipSerializingIfNone": true }
       ]
     },
-    "ToolsConfigGetParams": {
-      "doc": "Parameters for tools.configGet.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true },
-        { "name": "config_path", "type": "string", "optional": true, "skipSerializingIfNone": true }
-      ]
-    },
-    "ToolsConfigResult": {
-      "doc": "Sanitized tool manager mirror, proxy, and mise configuration (never exposes raw secrets).",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string" },
-        { "name": "config_path", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "config_paths", "type": { "list": "string" }, "default": [] },
-        { "name": "mirror_preset", "type": { "ref": "ToolMirrorPreset" } },
-        { "name": "apt_mirror_url", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "node_mirror_url", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "pypi_index_url", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "npm_registry_url", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "rustup_dist_server", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "goproxy", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "http_proxy", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "https_proxy", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "no_proxy", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "url_replacements", "type": { "map": ["string", "string"] }, "default": {} },
-        { "name": "jobs", "type": "u32" },
-        { "name": "minimum_release_age", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "has_github_token", "type": "bool" },
-        { "name": "github_token_masked", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "mise_config_toml", "type": "string" }
-      ]
-    },
-    "ToolsConfigSetParams": {
-      "doc": "Parameters for tools.configSet.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true },
-        { "name": "config_path", "type": "string", "optional": true, "skipSerializingIfNone": true },
-        { "name": "mirror_preset", "type": { "ref": "ToolMirrorPreset" }, "optional": true },
-        { "name": "apt_mirror_url", "type": "string", "optional": true },
-        { "name": "node_mirror_url", "type": "string", "optional": true },
-        { "name": "pypi_index_url", "type": "string", "optional": true },
-        { "name": "npm_registry_url", "type": "string", "optional": true },
-        { "name": "rustup_dist_server", "type": "string", "optional": true },
-        { "name": "goproxy", "type": "string", "optional": true },
-        { "name": "http_proxy", "type": "string", "optional": true },
-        { "name": "https_proxy", "type": "string", "optional": true },
-        { "name": "no_proxy", "type": "string", "optional": true },
-        { "name": "url_replacements", "type": { "map": ["string", "string"] }, "optional": true },
-        { "name": "jobs", "type": "u32", "optional": true },
-        { "name": "minimum_release_age", "type": "string", "optional": true },
-        { "name": "github_token", "type": "string", "optional": true },
-        { "name": "mise_config_toml", "type": "string", "optional": true }
-      ]
-    },
-    "ToolsInstallParams": {
-      "doc": "Parameters for tools.install.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true },
-        { "name": "manager", "type": { "ref": "ToolManagerKind" } },
-        { "name": "packages", "type": { "list": "string" } },
-        { "name": "pin", "type": "bool", "default": false }
-      ]
-    },
     "ToolsUninstallParams": {
       "doc": "Parameters for tools.uninstall.",
       "renameAll": "camelCase",
@@ -1345,60 +1255,6 @@
         { "name": "manager", "type": { "ref": "ToolManagerKind" }, "optional": true },
         { "name": "packages", "type": { "list": "string" }, "default": [] },
         { "name": "bump", "type": "bool", "default": false }
-      ]
-    },
-    "ToolsDoctorParams": {
-      "doc": "Parameters for tools.doctor.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true }
-      ]
-    },
-    "ToolDiagnosticItem": {
-      "doc": "Single structured health diagnostic check for container layout or tool manager.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "category", "type": "string" },
-        { "name": "status", "type": { "ref": "ToolDiagnosticStatus" } },
-        { "name": "summary", "type": "string" },
-        { "name": "remediation", "type": "string", "optional": true, "skipSerializingIfNone": true }
-      ]
-    },
-    "ToolsDoctorResult": {
-      "doc": "Result returned by tools.doctor.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string" },
-        { "name": "ok", "type": "bool" },
-        { "name": "items", "type": { "list": { "ref": "ToolDiagnosticItem" } } },
-        { "name": "mise_doctor_json", "type": "string", "optional": true, "skipSerializingIfNone": true }
-      ]
-    },
-    "ToolsCacheCleanParams": {
-      "doc": "Parameters for tools.cacheClean.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string", "optional": true },
-        { "name": "clean_mise", "type": "bool", "default": true },
-        { "name": "clean_uv", "type": "bool", "default": true },
-        { "name": "clean_apt", "type": "bool", "default": true },
-        { "name": "prune_unused", "type": "bool", "default": false }
-      ]
-    },
-    "ToolsCacheCleanResult": {
-      "doc": "Result returned by tools.cacheClean.",
-      "renameAll": "camelCase",
-      "rustDerives": ["Debug", "Clone", "PartialEq", "Eq", "Serialize", "Deserialize"],
-      "fields": [
-        { "name": "container", "type": "string" },
-        { "name": "before_bytes", "type": "u64" },
-        { "name": "after_bytes", "type": "u64" },
-        { "name": "freed_bytes", "type": "u64" }
       ]
     },
     "ToolsVersionsParams": {
@@ -1511,15 +1367,10 @@
     "EVENTS_SUBSCRIBE": { "method": "events.subscribe", "params": null, "result": { "ref": "EventsSubscribeResult" } },
     "TOOLS_STATUS": { "method": "tools.status", "params": { "ref": "ToolsStatusParams" }, "result": { "ref": "ToolsStatusResult" } },
     "TOOLS_LIST": { "method": "tools.list", "params": { "ref": "ToolsListParams" }, "result": { "ref": "ToolsListResult" } },
-    "TOOLS_CONFIG_GET": { "method": "tools.configGet", "params": { "ref": "ToolsConfigGetParams" }, "result": { "ref": "ToolsConfigResult" } },
-    "TOOLS_CONFIG_SET": { "method": "tools.configSet", "params": { "ref": "ToolsConfigSetParams" }, "result": { "ref": "ToolsConfigResult" } },
-    "TOOLS_INSTALL": { "method": "tools.install", "params": { "ref": "ToolsInstallParams" }, "result": { "ref": "TaskRunResult" } },
     "TOOLS_UNINSTALL": { "method": "tools.uninstall", "params": { "ref": "ToolsUninstallParams" }, "result": { "ref": "TaskRunResult" } },
     "TOOLS_UPGRADE": { "method": "tools.upgrade", "params": { "ref": "ToolsUpgradeParams" }, "result": { "ref": "TaskRunResult" } },
     "TOOLS_VERSIONS": { "method": "tools.versions", "params": { "ref": "ToolsVersionsParams" }, "result": { "ref": "ToolsVersionsResult" } },
-    "TOOLS_USE": { "method": "tools.use", "params": { "ref": "ToolsUseParams" }, "result": { "ref": "TaskRunResult" } },
-    "TOOLS_DOCTOR": { "method": "tools.doctor", "params": { "ref": "ToolsDoctorParams" }, "result": { "ref": "ToolsDoctorResult" } },
-    "TOOLS_CACHE_CLEAN": { "method": "tools.cacheClean", "params": { "ref": "ToolsCacheCleanParams" }, "result": { "ref": "ToolsCacheCleanResult" } }
+    "TOOLS_USE": { "method": "tools.use", "params": { "ref": "ToolsUseParams" }, "result": { "ref": "TaskRunResult" } }
   },
   "events": {
     "CONTAINER_STATE_CHANGED": { "event": "container.stateChanged", "payload": { "ref": "ContainerStateChangedPayload" } },
@@ -1593,9 +1444,7 @@
           "ToolManagerKind",
           "ToolGroupKind",
           "ToolInstallSource",
-          "ToolUseScope",
-          "ToolMirrorPreset",
-          "ToolDiagnosticStatus"
+          "ToolUseScope"
         ],
         "structs": [
           "ContainerDiskStats",
@@ -1659,21 +1508,12 @@
           "ToolsListParams",
           "InstalledToolItem",
           "ToolsListResult",
-          "ToolsConfigGetParams",
-          "ToolsConfigResult",
-          "ToolsConfigSetParams",
-          "ToolsInstallParams",
           "ToolsUninstallParams",
           "ToolsUpgradeParams",
           "ToolsVersionsParams",
           "ToolVersionOption",
           "ToolsVersionsResult",
           "ToolsUseParams",
-          "ToolsDoctorParams",
-          "ToolDiagnosticItem",
-          "ToolsDoctorResult",
-          "ToolsCacheCleanParams",
-          "ToolsCacheCleanResult",
           "ToolsStateChangedPayload"
         ]
       }
@@ -1688,7 +1528,7 @@
       "eventMapName": "StrataEventPayloadMap",
       "imports": [
         "import type {\n  AttachLease,\n  ContainerConfigPatchParams,\n  ContainerConfigResult,\n  ContainerServiceRuntime,\n  ServiceDeleteResult,\n  ServiceLogsParams,\n  ServiceLogsResult,\n  ServiceSelectorParams,\n  ServiceStateChangedPayload,\n  ServiceUpsertParams,\n  SessionAcquireParams,\n  SessionReleaseParams,\n  SessionReleaseResult,\n  StrataConfig,\n} from './configTypes.ts';",
-        "import type {\n  BackupParams,\n  BackupResult,\n  BackupStartResult,\n  CompactResult,\n  ContainerCloneParams,\n  ContainerCloneResult,\n  ContainerCreateParams,\n  ContainerDeleteParams,\n  ContainerDeleteResult,\n  ContainerJobCancelResult,\n  ContainerJobProgressPayload,\n  ContainerJobSelectorParams,\n  ContainerJobStartResult,\n  ContainerLogsParams,\n  ContainerLogsResult,\n  ContainerResizeParams,\n  ContainerResizeResult,\n  ContainerSelectorParams,\n  ContainerSetDefaultParams,\n  ContainerSetDefaultResult,\n  ContainerStateChangedPayload,\n  ContainerStatusSnapshot,\n  DaemonHealthResult,\n  DaemonLogsParams,\n  DaemonLogsResult,\n  DaemonSummarySnapshot,\n  DistroCatalogParams,\n  DistroCatalogResult,\n  EventsSubscribeResult,\n  FsckResult,\n  HudSetParams,\n  HudStateResult,\n  KernelCapabilitiesResult,\n  MaintenanceDonePayload,\n  PingResult,\n  SshKeyAddParams,\n  SshKeyRemoveParams,\n  SshKeyRemoveResult,\n  SshKeysResult,\n  StorageCleanupReport,\n  SyncDnsResult,\n  TaskCancelParams,\n  TaskCancelResult,\n  TaskExitPayload,\n  TaskLogsParams,\n  TaskLogsResult,\n  TaskOutputPayload,\n  TaskRunParams,\n  TaskRunResult,\n  TaskSummary,\n  ToolsCacheCleanParams,\n  ToolsCacheCleanResult,\n  ToolsConfigGetParams,\n  ToolsConfigResult,\n  ToolsConfigSetParams,\n  ToolsDoctorParams,\n  ToolsDoctorResult,\n  ToolsInstallParams,\n  ToolsListParams,\n  ToolsListResult,\n  ToolsStateChangedPayload,\n  ToolsStatusParams,\n  ToolsStatusResult,\n  ToolsUninstallParams,\n  ToolsUpgradeParams,\n  ToolsUseParams,\n  ToolsVersionsParams,\n  ToolsVersionsResult,\n  WebConfigureParams,\n  WebRotateTokenResult,\n  WebStatusResult,\n} from './runtimeTypes.ts';"
+        "import type {\n  BackupParams,\n  BackupResult,\n  BackupStartResult,\n  CompactResult,\n  ContainerCloneParams,\n  ContainerCloneResult,\n  ContainerCreateParams,\n  ContainerDeleteParams,\n  ContainerDeleteResult,\n  ContainerJobCancelResult,\n  ContainerJobProgressPayload,\n  ContainerJobSelectorParams,\n  ContainerJobStartResult,\n  ContainerLogsParams,\n  ContainerLogsResult,\n  ContainerResizeParams,\n  ContainerResizeResult,\n  ContainerSelectorParams,\n  ContainerSetDefaultParams,\n  ContainerSetDefaultResult,\n  ContainerStateChangedPayload,\n  ContainerStatusSnapshot,\n  DaemonHealthResult,\n  DaemonLogsParams,\n  DaemonLogsResult,\n  DaemonSummarySnapshot,\n  DistroCatalogParams,\n  DistroCatalogResult,\n  EventsSubscribeResult,\n  FsckResult,\n  HudSetParams,\n  HudStateResult,\n  KernelCapabilitiesResult,\n  MaintenanceDonePayload,\n  PingResult,\n  SshKeyAddParams,\n  SshKeyRemoveParams,\n  SshKeyRemoveResult,\n  SshKeysResult,\n  StorageCleanupReport,\n  SyncDnsResult,\n  TaskCancelParams,\n  TaskCancelResult,\n  TaskExitPayload,\n  TaskLogsParams,\n  TaskLogsResult,\n  TaskOutputPayload,\n  TaskRunParams,\n  TaskRunResult,\n  TaskSummary,\n  ToolsListParams,\n  ToolsListResult,\n  ToolsStateChangedPayload,\n  ToolsStatusParams,\n  ToolsStatusResult,\n  ToolsUninstallParams,\n  ToolsUpgradeParams,\n  ToolsUseParams,\n  ToolsVersionsParams,\n  ToolsVersionsResult,\n  WebConfigureParams,\n  WebRotateTokenResult,\n  WebStatusResult,\n} from './runtimeTypes.ts';"
       ],
       "include": { "rpcs": true, "events": true }
     },

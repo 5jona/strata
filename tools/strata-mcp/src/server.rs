@@ -63,7 +63,7 @@ fn to_tool_result(mut payload: Value) -> Result<CallToolResult, McpError> {
 impl StrataMcpServer {
     #[tool(
         name = "device_manage",
-        description = "List/select devices, snapshot health, list/start/stop Strata containers, or start stratad daemon.",
+        description = "List/select devices, snapshot health + containerEnv (containers, distro, managers, tools), manage Strata containers, or start stratad.",
         annotations(open_world_hint = false)
     )]
     async fn device_manage(
@@ -195,7 +195,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "system_inspect",
-        description = "Read-only system and kernel diagnostics: ksu_modules, inputs, sysfs, lsposed_modules, lsposed_logs, pstore, dmesg, tracing.",
+        description = "Read-only system and kernel diagnostics: inputs, sysfs, pstore, dmesg, tracing.",
         annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn system_inspect(
@@ -207,7 +207,7 @@ impl StrataMcpServer {
 
     #[tool(
         name = "kernel_probe",
-        description = "Bounded read-only bpftrace kernel probe preset: guard-audit, net-uid, or sched-lat.",
+        description = "Bounded read-only bpftrace kernel probe preset: net-uid or sched-lat.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn kernel_probe(

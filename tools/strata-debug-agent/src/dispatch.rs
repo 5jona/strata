@@ -15,18 +15,8 @@ pub(crate) async fn dispatch(cmd: Command) -> Value {
             package,
             no_sf,
             no_strata,
-            include_sideveil,
-            no_sideveil,
-        } => {
-            let inc_sv = if no_sideveil {
-                Some(false)
-            } else if include_sideveil {
-                Some(true)
-            } else {
-                None
-            };
-            health::collect_health(&package, !no_sf, !no_strata, inc_sv).await
-        }
+        } => health::collect_health(&package, !no_sf, !no_strata).await,
+        Command::Env => health::collect_env_snapshot().await,
         Command::Visual {
             roi,
             out,

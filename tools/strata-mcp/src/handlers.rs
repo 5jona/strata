@@ -41,9 +41,7 @@ pub(crate) async fn handle_device_manage(reg: &DeviceRegistry, p: DeviceManagePa
             json!({"ok": true, "selected": sel, "count": items.len(), "devices": items})
         }
         "select" => {
-            if p.clear.unwrap_or(false)
-                || p.device.as_deref().map(str::trim).unwrap_or("").is_empty()
-            {
+            if p.clear.unwrap_or(false) || p.device.as_deref().map_or("", str::trim).is_empty() {
                 let _ = reg.select(None).await;
                 return json!({"ok": true, "selected": Value::Null, "cleared": true});
             }
@@ -251,9 +249,9 @@ async fn handle_apk_install(
         if !Path::new(lp).is_file() {
             return json!({"ok": false, "error": format!("APK not found: {lp}")});
         }
-        let base: String = Path::new(lp)
-            .file_name()
-            .map(|n| {
+        let base: String = Path::new(lp).file_name().map_or_else(
+            || "app.apk".to_owned(),
+            |n| {
                 n.to_string_lossy()
                     .chars()
                     .map(|c| {
@@ -264,12 +262,11 @@ async fn handle_apk_install(
                         }
                     })
                     .collect()
-            })
-            .unwrap_or_else(|| "app.apk".to_owned());
+            },
+        );
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
+            .map_or(0, |d| d.as_millis());
         let rp = format!(
             "/data/local/tmp/strata_apk_{}_{ts}_{base}",
             std::process::id()

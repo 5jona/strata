@@ -79,16 +79,16 @@ pub fn run_stage2_from_fd(
         spec_pipe::mark_cloexec(fd)?;
     }
     let spec: Stage2Spec = spec_pipe::read_spec_fd(spec_fd)?;
-    run_stage2_with_ready(spec, err_fd, ready_fd)
+    run_stage2_with_ready(&spec, err_fd, ready_fd)
 }
 
 /// Executes full progressive container isolation in a single-threaded process.
-pub fn run_stage2(spec: Stage2Spec) -> RuntimeResult<Infallible> {
+pub fn run_stage2(spec: &Stage2Spec) -> RuntimeResult<Infallible> {
     run_stage2_with_ready(spec, None, None)
 }
 
 fn run_stage2_with_ready(
-    spec: Stage2Spec,
+    spec: &Stage2Spec,
     err_fd: Option<RawFd>,
     ready_fd: Option<RawFd>,
 ) -> RuntimeResult<Infallible> {
@@ -106,16 +106,16 @@ fn run_stage2_with_ready(
         ));
     }
 
-    setup::setup_container_cgroup(&spec);
+    setup::setup_container_cgroup(spec);
 
     if spec.host_runtime {
-        return pid1::launch_and_supervise_host_runtime_pid1(&spec, mount_dir, err_fd, ready_fd);
+        return pid1::launch_and_supervise_host_runtime_pid1(spec, mount_dir, err_fd, ready_fd);
     }
 
     let host_dev_fd = open_host_dev_dir()?;
     let userns_fd = setup::create_userns_fd(spec.uid_map_start, spec.uid_map_count)?;
-    setup::assemble_userns_mount_tree(&spec, mount_dir, &userns_fd)?;
-    pid1::launch_and_supervise_userns_pid1(&spec, userns_fd, host_dev_fd, err_fd, ready_fd)
+    setup::assemble_userns_mount_tree(spec, mount_dir, &userns_fd)?;
+    pid1::launch_and_supervise_userns_pid1(spec, userns_fd, host_dev_fd, err_fd, ready_fd)
 }
 
 fn open_host_dev_dir() -> RuntimeResult<OwnedFd> {

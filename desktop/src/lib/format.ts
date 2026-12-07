@@ -189,3 +189,11 @@ export function summarizeSshKey(line: string): { algo: string; label: string } {
     label: comment || shortBody || line,
   };
 }
+
+/** Translates technical container runtime errors (such as missing CONFIG_USER_NS) into actionable Chinese guidance. */
+export function formatContainerError(raw: string): string {
+  if (/CONFIG_USER_NS|CLONE_NEWUSER|userNs=false/i.test(raw)) {
+    return '当前设备内核未启用 CONFIG_USER_NS，标准隔离模式（USER_NS + systemd）无法启动容器。请刷入支持 USER_NS 的内核，或在「容器配置」中开启 hostRuntime 宿主机直通并切换为轻量模式。';
+  }
+  return raw;
+}

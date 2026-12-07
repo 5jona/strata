@@ -7,7 +7,7 @@ members = [
 default-members = ["crates/strata-desktop-core"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
 license = "GPL-3.0-only"
@@ -46,3 +46,14 @@ unwrap_used = "warn"
 expect_used = "warn"
 await_holding_lock = "warn"
 redundant_clone = "warn"
+needless_pass_by_value = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+clone_on_ref_ptr = "warn"
+trivially_copy_pass_by_ref = "warn"
+large_futures = "warn"
+use_self = "warn"
+flat_map_option = "warn"
+map_unwrap_or = "warn"
+cast_lossless = "warn"
+items_after_statements = "warn"

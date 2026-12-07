@@ -4,7 +4,6 @@ import {
   BottomNav,
   Button,
   Card,
-  EmptyState,
   StatusBanner,
   Tabs,
   TabsContent,
@@ -20,7 +19,7 @@ import {
   type KsuStrataRuntimeApi,
   type KsuTab,
 } from './useKsuStrataRuntime.ts';
-import { ZeroContainerCard } from './ZeroContainerCard.tsx';
+import { NoContainerEmpty, ZeroContainerCard } from './ZeroContainerCard.tsx';
 
 const LazyServicesPanel = lazy(() =>
   import('../shared/ServicesPanel.tsx').then((m) => ({ default: m.ServicesPanel })),
@@ -57,26 +56,6 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
       return next;
     });
   }, [rt.activeTab]);
-
-  const noContainerEmpty = (sectionName: string) => (
-    <Card className="p-5">
-      <EmptyState
-        icon={<Layers className="size-7" />}
-        title={`暂无容器，无法管理${sectionName}`}
-        description="请先前往「概览」自定义容器名称并创建容器，或前往「设置」开启局域网配对连接电脑端 Strata Desktop。"
-        action={
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button size="sm" variant="primary" onClick={() => rt.setActiveTab('overview')}>
-              前往概览创建
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => rt.setActiveTab('settings')}>
-              前往系统设置
-            </Button>
-          </div>
-        }
-      />
-    </Card>
-  );
 
   return (
     <Tabs
@@ -189,6 +168,7 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
                   container={active}
                   containers={rt.containers}
                   selectedId={rt.selectedId}
+                  userNsSupported={rt.capabilities?.userNs}
                   busyKey={rt.busyKey}
                   onSelectContainer={rt.selectContainer}
                   onLifecycle={rt.runLifecycle}
@@ -197,11 +177,13 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
                   onDeleteContainer={rt.deleteContainer}
                   onCreateContainer={rt.createContainer}
                   onCopyText={rt.copyWithFeedback}
+                  onOpenConfig={() => rt.setActiveTab('config')}
                   onOpenSettings={() => rt.setActiveTab('settings')}
                 />
               ) : (
                 <ZeroContainerCard
                   daemonOnline={daemonOnline}
+                  userNsSupported={rt.capabilities?.userNs}
                   busy={rt.busyKey !== null}
                   onOpenSettings={() => rt.setActiveTab('settings')}
                   onCopyText={rt.copyWithFeedback}
@@ -227,7 +209,11 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
                       onCopyText={rt.copyWithFeedback}
                     />
                   ) : (
-                    noContainerEmpty('托管服务')
+                    <NoContainerEmpty
+                      sectionName="托管服务"
+                      onGoOverview={() => rt.setActiveTab('overview')}
+                      onGoSettings={() => rt.setActiveTab('settings')}
+                    />
                   )}
                 </Suspense>
               ) : (
@@ -241,6 +227,7 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
                   {active ? (
                     <LazyKsuConfigTab
                       config={rt.containerConfig}
+                      userNsSupported={rt.capabilities?.userNs}
                       sshKeys={rt.sshKeys}
                       busy={rt.busyKey !== null}
                       onSaveConfig={rt.patchConfig}
@@ -248,7 +235,11 @@ export function KsuTabsWorkspace({ active, daemonOnline, rt }: KsuTabsWorkspaceP
                       onRemoveSshKey={rt.removeSshKey}
                     />
                   ) : (
-                    noContainerEmpty('容器配置')
+                    <NoContainerEmpty
+                      sectionName="容器配置"
+                      onGoOverview={() => rt.setActiveTab('overview')}
+                      onGoSettings={() => rt.setActiveTab('settings')}
+                    />
                   )}
                 </Suspense>
               ) : (

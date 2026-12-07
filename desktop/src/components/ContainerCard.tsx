@@ -16,7 +16,7 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
-import { formatBytes, formatUptime, phaseBadgeMeta } from '../lib/format.ts';
+import { formatBytes, formatContainerError, formatUptime, phaseBadgeMeta } from '../lib/format.ts';
 import type { ContainerStatusSnapshot } from '../types/protocol.ts';
 
 export interface ContainerCardProps {
@@ -186,6 +186,12 @@ export function ContainerCard({
           </Button>
         </div>
       </div>
+
+      {container.lastError && (
+        <div className="border-t border-[var(--border-hairline)] bg-[var(--danger)]/8 px-4 py-2 text-xs text-[var(--danger)]">
+          {formatContainerError(container.lastError)}
+        </div>
+      )}
 
       {expanded && (
         <div className="strata-tray-expand flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--surface-elevated)]/75 px-4 py-2.5">

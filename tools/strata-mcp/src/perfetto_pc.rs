@@ -88,7 +88,7 @@ pub(crate) async fn analyze_local_trace(
     if !path.is_file() {
         return json!({"ok": false, "error": format!("local trace file not found: {local_path}")});
     }
-    let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let size_bytes = std::fs::metadata(path).map_or(0, |m| m.len());
 
     let sql = match custom_sql.map(str::trim).filter(|s| !s.is_empty()) {
         Some(q) => match validate_perfetto_sql(q) {

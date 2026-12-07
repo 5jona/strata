@@ -31,11 +31,9 @@ pub(crate) enum Command {
         no_sf: bool,
         #[arg(long)]
         no_strata: bool,
-        #[arg(long)]
-        include_sideveil: bool,
-        #[arg(long)]
-        no_sideveil: bool,
     },
+    /// Introspect active container distro, package managers, and discovered tools.
+    Env,
     /// Raw screencap health check, ROI crop, SSIM compare, and PNG/JPEG/WebP export.
     Visual {
         #[arg(long)]
@@ -133,7 +131,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         sub: AppCmd,
     },
-    /// Read-only kernel and host diagnostics: pstore, dmesg, tracing, ksu, lsposed, sqlite, kernel-probe.
+    /// Read-only kernel and host diagnostics: pstore, dmesg, tracing, inputs, sysfs, sqlite, kernel-probe.
     System {
         #[command(subcommand)]
         sub: SystemCmd,

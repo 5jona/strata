@@ -154,7 +154,7 @@ impl TaskRunner {
             Err(e) => {
                 let _ = child.kill().await;
                 let _ = child.wait().await;
-                return Err(DaemonError::join("task exec check", e));
+                return Err(DaemonError::join("task exec check", &e));
             }
         }
 

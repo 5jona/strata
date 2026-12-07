@@ -104,10 +104,10 @@ impl StrataClient {
     /// and returns the task exit code.
     pub(crate) fn run_streaming_task(
         &mut self,
-        params: TaskRunParams,
+        params: &TaskRunParams,
         json_mode: bool,
     ) -> Result<i32, String> {
-        let val = serde_json::to_value(&params).map_err(|e| e.to_string())?;
+        let val = serde_json::to_value(params).map_err(|e| e.to_string())?;
         self.run_streaming_rpc_task(methods::TASK_RUN, Some(val), json_mode)
     }
 

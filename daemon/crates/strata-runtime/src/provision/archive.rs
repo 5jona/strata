@@ -128,7 +128,7 @@ pub fn extract_archive_streaming<R, F>(
     format: ArchiveFormat,
     dest_dir: &Path,
     expected_sha256: Option<&str>,
-    cancel: Arc<AtomicBool>,
+    cancel: &Arc<AtomicBool>,
     on_progress: F,
 ) -> RuntimeResult<ExtractReport>
 where
@@ -136,12 +136,12 @@ where
     F: FnMut(u64) + Send,
 {
     ensure_dir_mode(dest_dir, 0o755)?;
-    let hashing = HashingReader::new(reader, Arc::clone(&cancel), on_progress);
+    let hashing = HashingReader::new(reader, Arc::clone(cancel), on_progress);
 
     let (entries_extracted, bytes_read, sha256_hex) = match format {
         ArchiveFormat::Tar => {
             let mut archive = tar::Archive::new(hashing);
-            let count = unpack_tar_safe(&mut archive, dest_dir, &cancel)?;
+            let count = unpack_tar_safe(&mut archive, dest_dir, cancel)?;
             let (bytes, sha) =
                 archive
                     .into_inner()
@@ -154,7 +154,7 @@ where
         }
         ArchiveFormat::TarGz => {
             let mut archive = tar::Archive::new(GzDecoder::new(hashing));
-            let count = unpack_tar_safe(&mut archive, dest_dir, &cancel)?;
+            let count = unpack_tar_safe(&mut archive, dest_dir, cancel)?;
             let (bytes, sha) = archive
                 .into_inner()
                 .into_inner()
@@ -169,7 +169,7 @@ where
             let decoder = ruzstd::StreamingDecoder::new(hashing)
                 .map_err(|e| RuntimeError::InvalidArgument(format!("init zstd decoder: {e}")))?;
             let mut archive = tar::Archive::new(decoder);
-            let count = unpack_tar_safe(&mut archive, dest_dir, &cancel)?;
+            let count = unpack_tar_safe(&mut archive, dest_dir, cancel)?;
             let (bytes, sha) = archive
                 .into_inner()
                 .into_inner()
@@ -180,7 +180,7 @@ where
                 })?;
             (count, bytes, sha)
         }
-        ArchiveFormat::TarXz => extract_tar_xz_streaming(hashing, dest_dir, &cancel)?,
+        ArchiveFormat::TarXz => extract_tar_xz_streaming(hashing, dest_dir, cancel)?,
         ArchiveFormat::RawImg | ArchiveFormat::RawImgGz => {
             return Err(RuntimeError::InvalidArgument(
                 "raw disk image format cannot be extracted as tar archive".to_owned(),
@@ -304,12 +304,13 @@ mod tests {
         gz.write_all(&raw_tar).expect("gz write");
         let gz_bytes = gz.finish().expect("gz finish");
 
+        let cancel = Arc::new(AtomicBool::new(false));
         let report = extract_archive_streaming(
             &gz_bytes[..],
             ArchiveFormat::TarGz,
             &good_dir,
             None,
-            Arc::new(AtomicBool::new(false)),
+            &cancel,
             |_| {},
         )
         .expect("extract tar.gz");
@@ -324,7 +325,7 @@ mod tests {
                 ArchiveFormat::Tar,
                 &base.join("zipslip"),
                 None,
-                Arc::new(AtomicBool::new(false)),
+                &cancel,
                 |_| {},
             )
             .is_err()
@@ -340,7 +341,7 @@ mod tests {
                 ArchiveFormat::Tar,
                 &base.join("sym"),
                 None,
-                Arc::new(AtomicBool::new(false)),
+                &cancel,
                 |_| {},
             )
             .is_err()

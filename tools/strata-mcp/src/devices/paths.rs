@@ -55,9 +55,10 @@ pub(crate) fn device_known_hosts_path(key: &str) -> PathBuf {
 }
 
 pub(crate) fn load_devices_config() -> HashMap<String, ConfigDevice> {
-    let path = std::env::var("STRATA_DEVICES_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir().join(".config/strata/devices.json"));
+    let path = std::env::var("STRATA_DEVICES_CONFIG").map_or_else(
+        |_| home_dir().join(".config/strata/devices.json"),
+        PathBuf::from,
+    );
     let Ok(raw) = std::fs::read_to_string(path) else {
         return HashMap::new();
     };
@@ -70,9 +71,9 @@ pub(crate) fn load_devices_config() -> HashMap<String, ConfigDevice> {
 
 pub(crate) fn load_ssh_entries(extra_hosts: &HashSet<String>) -> Vec<SshEntry> {
     let path = std::env::var("STRATA_SSH_CONFIG_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir().join(".ssh/config"));
-    std::fs::read_to_string(path)
-        .map(|txt| parse_ssh_config_text(&txt, extra_hosts))
-        .unwrap_or_default()
+        .map_or_else(|_| home_dir().join(".ssh/config"), PathBuf::from);
+    std::fs::read_to_string(path).map_or_else(
+        |_| Vec::new(),
+        |txt| parse_ssh_config_text(&txt, extra_hosts),
+    )
 }

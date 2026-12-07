@@ -1,26 +1,19 @@
 import type {
-  ToolsCacheCleanParams,
-  ToolsConfigGetParams,
-  ToolsConfigSetParams,
-  ToolsInstallParams,
   ToolsListParams,
   ToolsUninstallParams,
   ToolsUpgradeParams,
   ToolsUseParams,
   ToolsVersionsParams,
 } from '../types/protocol.ts';
-import { STRATA_EVENTS, StrataRpcError } from '../types/rpc.ts';
+import { StrataRpcError } from '../types/rpc.ts';
 import { type MockRuntimeContext, requireMockContainer } from './mockHandlers.ts';
 import {
-  applyMockToolInstall,
   applyMockToolUse,
   launchMockTask,
   type MockTaskRecord,
   resolveMockVersions,
   splitMockToolSpec,
 } from './mockTaskHandlers.ts';
-import type { MockToolsState } from './mockToolsInitialState.ts';
-import { applyMockToolsConfigSet } from './mockToolsInitialState.ts';
 
 const PROTECTED_PACKAGES = new Set([
   'systemd',
@@ -62,33 +55,6 @@ export function handleMockToolsRpc(
         items,
       };
     }
-    case 'tools.configGet': {
-      const params = p as unknown as ToolsConfigGetParams;
-      const rec = requireMockContainer(ctx.dataset, params.container);
-      const activePath =
-        params.configPath || rec.tools.config.configPath || rec.tools.config.configPaths[0];
-      if (activePath) {
-        rec.tools.config.configPath = activePath;
-        rec.tools.config.miseConfigToml =
-          rec.tools.configFiles[activePath] ?? rec.tools.config.miseConfigToml;
-      }
-      return rec.tools.config;
-    }
-    case 'tools.configSet': {
-      const rec = requireMockContainer(
-        ctx.dataset,
-        (p as unknown as ToolsConfigSetParams).container,
-      );
-      const cfg = applyMockToolsConfigSet(
-        rec.tools as MockToolsState,
-        p as unknown as ToolsConfigSetParams,
-      );
-      ctx.emit(STRATA_EVENTS.TOOLS_STATE_CHANGED, {
-        container: rec.snapshot.id,
-        reason: 'config_updated',
-      });
-      return cfg;
-    }
     case 'tools.versions':
       return resolveMockVersions(
         requireMockContainer(ctx.dataset, (p as unknown as ToolsVersionsParams).container),
@@ -101,7 +67,7 @@ export function handleMockToolsRpc(
         params.configPath ||
         (params.scope === 'home'
           ? '/home/ubuntu/mise.toml'
-          : (rec.tools.config.configPath ?? '/home/ubuntu/.config/mise/config.toml'));
+          : rec.tools.status.miseConfigPath || '/home/ubuntu/.config/mise/config.toml');
       return launchMockTask(
         ctx,
         tasks,
@@ -113,23 +79,6 @@ export function handleMockToolsRpc(
         ],
         'use_completed',
         () => applyMockToolUse(rec, params, targetCfg),
-      );
-    }
-    case 'tools.install': {
-      const params = p as unknown as ToolsInstallParams;
-      const rec = requireMockContainer(ctx.dataset, params.container);
-      if (!params.packages.length) throw new StrataRpcError(-32602, '安装列表不能为空');
-      return launchMockTask(
-        ctx,
-        tasks,
-        rec.snapshot.id,
-        [params.manager, 'install', ...params.packages],
-        [
-          `[tools.install] manager=${params.manager} packages=${params.packages.join(', ')}`,
-          '[tools.install] done',
-        ],
-        'install_completed',
-        () => applyMockToolInstall(rec, params),
       );
     }
     case 'tools.uninstall': {
@@ -179,21 +128,6 @@ export function handleMockToolsRpc(
           }
         },
       );
-    }
-    case 'tools.doctor':
-      return requireMockContainer(ctx.dataset, p.container as string | undefined).tools.doctor;
-    case 'tools.cacheClean': {
-      const params = p as unknown as ToolsCacheCleanParams;
-      const rec = requireMockContainer(ctx.dataset, params.container);
-      const beforeBytes = rec.tools.status.cacheBytes;
-      const afterBytes = Math.round(beforeBytes * 0.15);
-      rec.tools.status.cacheBytes = afterBytes;
-      return {
-        container: rec.snapshot.id,
-        beforeBytes,
-        afterBytes,
-        freedBytes: beforeBytes - afterBytes,
-      };
     }
     default:
       return undefined;

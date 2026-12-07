@@ -6,7 +6,6 @@ import type { ToolManagerKind, ToolUseScope, ToolVersionOption } from '../../typ
 import { STRATA_METHODS } from '../../types/rpc.ts';
 
 export interface VersionPickerTarget {
-  mode: 'install' | 'use';
   manager: ToolManagerKind;
   name: string;
   defaultVersion?: string;
@@ -18,7 +17,6 @@ export interface ToolVersionPickerModalProps {
   transport: StrataTransport | null;
   busy: boolean;
   onClose: () => void;
-  onInstallVersion: (manager: ToolManagerKind, spec: string, pin: boolean) => void;
   onUseVersion: (
     manager: ToolManagerKind,
     name: string,
@@ -34,7 +32,6 @@ export function ToolVersionPickerModal({
   transport,
   busy,
   onClose,
-  onInstallVersion,
   onUseVersion,
 }: ToolVersionPickerModalProps) {
   const [versions, setVersions] = useState<ToolVersionOption[]>([]);
@@ -84,17 +81,7 @@ export function ToolVersionPickerModal({
   const trimmedVer = selectedVersion.trim();
   const handleConfirm = () => {
     if (!trimmedVer) return;
-    if (target.mode === 'use') {
-      onUseVersion(target.manager, target.name, trimmedVer, 'global');
-    } else {
-      const spec =
-        target.manager === 'mise'
-          ? `${target.name}@${trimmedVer}`
-          : target.manager === 'uv' && trimmedVer !== 'latest'
-            ? `${target.name}==${trimmedVer}`
-            : target.name;
-      onInstallVersion(target.manager, spec, true);
-    }
+    onUseVersion(target.manager, target.name, trimmedVer, 'global');
     onClose();
   };
 
@@ -205,7 +192,7 @@ export function ToolVersionPickerModal({
             disabled={busy || !trimmedVer}
             onClick={handleConfirm}
           >
-            {target.mode === 'use' ? '切换版本' : '安装此版本'}
+            切换版本
           </Button>
         </div>
       </Card>

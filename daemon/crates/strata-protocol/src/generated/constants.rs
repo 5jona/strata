@@ -163,15 +163,10 @@ pub mod methods {
     pub const EVENTS_SUBSCRIBE: &str = "events.subscribe";
     pub const TOOLS_STATUS: &str = "tools.status";
     pub const TOOLS_LIST: &str = "tools.list";
-    pub const TOOLS_CONFIG_GET: &str = "tools.configGet";
-    pub const TOOLS_CONFIG_SET: &str = "tools.configSet";
-    pub const TOOLS_INSTALL: &str = "tools.install";
     pub const TOOLS_UNINSTALL: &str = "tools.uninstall";
     pub const TOOLS_UPGRADE: &str = "tools.upgrade";
     pub const TOOLS_VERSIONS: &str = "tools.versions";
     pub const TOOLS_USE: &str = "tools.use";
-    pub const TOOLS_DOCTOR: &str = "tools.doctor";
-    pub const TOOLS_CACHE_CLEAN: &str = "tools.cacheClean";
 }
 
 /// Event name constants.

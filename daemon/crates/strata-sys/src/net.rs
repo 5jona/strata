@@ -32,7 +32,7 @@ pub fn detect_primary_ipv4() -> String {
         let ifa = unsafe { &*cursor };
         if !ifa.ifa_addr.is_null() && !ifa.ifa_name.is_null() {
             // SAFETY: `ifa_addr` is non-null; inspect `sa_family` before casting to `sockaddr_in`.
-            let family = unsafe { (*ifa.ifa_addr).sa_family as i32 };
+            let family = i32::from(unsafe { (*ifa.ifa_addr).sa_family });
             if family == libc::AF_INET {
                 // SAFETY: `sa_family == AF_INET` guarantees `ifa_addr` points to `sockaddr_in`.
                 let sin = unsafe { &*(ifa.ifa_addr.cast::<libc::sockaddr_in>()) };

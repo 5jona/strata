@@ -12,16 +12,14 @@ pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_secs(90);
 pub(super) fn now_nanos() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_nanos())
 }
 
 pub(super) fn temp_local_path(dst: &Path) -> PathBuf {
     let parent = dst.parent().unwrap_or_else(|| Path::new("."));
     let name = dst
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_owned());
+        .map_or_else(|| "file".to_owned(), |n| n.to_string_lossy().into_owned());
     parent.join(format!(
         ".{name}.strata-tmp-{}-{}",
         std::process::id(),
@@ -151,10 +149,7 @@ pub(super) async fn adb_host_pull(
             return Err("adb pull timed out".to_owned());
         }
     }
-    let size = tokio::fs::metadata(&tmp)
-        .await
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let size = tokio::fs::metadata(&tmp).await.map_or(0, |m| m.len());
     tokio::fs::rename(&tmp, dst)
         .await
         .map_err(|e| format!("rename to '{local_path}' failed: {e}"))?;

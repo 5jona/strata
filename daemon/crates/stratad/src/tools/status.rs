@@ -15,7 +15,6 @@ use strata_sys::rootfs_io::RootDir;
 
 use crate::error::{DaemonError, DaemonResult};
 use crate::tools::ToolsManager;
-use crate::tools::config::read_config_from_root_for_home;
 use crate::tools::discovery::{
     HostManagerPaths, apply_probe_health, discover_host_managers, discover_runtime_managers,
     health_from_path,
@@ -29,8 +28,6 @@ use crate::tools::user_home::{default_mise_config_path, home_rel_subpath, resolv
 struct HostFsSnapshot {
     layout_schema_version: Option<u32>,
     layout_compliant: bool,
-    mirror_preset: strata_protocol::rpc::ToolMirrorPreset,
-    has_github_token: bool,
     cache_bytes: u64,
     installs_bytes: u64,
     paths: HostManagerPaths,
@@ -41,8 +38,6 @@ impl HostFsSnapshot {
         Self {
             layout_schema_version: None,
             layout_compliant: false,
-            mirror_preset: strata_protocol::rpc::ToolMirrorPreset::Official,
-            has_github_token: false,
             cache_bytes: 0,
             installs_bytes: 0,
             paths: HostManagerPaths::default(),
@@ -60,13 +55,11 @@ pub(super) async fn query_status(
         .await?;
     let mount_dir = PathBuf::from(&entry.mount_dir);
     let home_dir = resolve_tool_home(&entry);
-    let cid = container.clone();
     let home_for_fs = home_dir.clone();
 
-    let fs_snap =
-        tokio::task::spawn_blocking(move || inspect_host_fs(&cid, &mount_dir, &home_for_fs))
-            .await
-            .map_err(|e| DaemonError::join("tools.status fs join", e))?;
+    let fs_snap = tokio::task::spawn_blocking(move || inspect_host_fs(&mount_dir, &home_for_fs))
+        .await
+        .map_err(|e| DaemonError::join("tools.status fs join", &e))?;
 
     let mut mise = health_from_path(fs_snap.paths.mise);
     let mut uv = health_from_path(fs_snap.paths.uv);
@@ -82,7 +75,7 @@ pub(super) async fn query_status(
         let mdir = PathBuf::from(&cfg.mount_dir);
         let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mdir))
             .await
-            .map_err(|e| DaemonError::join("tools.status env join", e))?;
+            .map_err(|e| DaemonError::join("tools.status env join", &e))?;
 
         let disc = discover_runtime_managers(tools, &container, ns_pid, &cfg, &env).await;
         apply_probe_health(&mut mise, &disc.bins, "mise");
@@ -141,8 +134,6 @@ pub(super) async fn query_status(
         mise_config_path,
         layout_schema_version: fs_snap.layout_schema_version,
         layout_compliant: fs_snap.layout_compliant,
-        mirror_preset: fs_snap.mirror_preset,
-        has_github_token: fs_snap.has_github_token,
         mise,
         uv,
         apt,
@@ -159,7 +150,7 @@ pub(super) async fn query_status(
     })
 }
 
-fn inspect_host_fs(container: &str, mount_dir: &Path, user_home: &str) -> HostFsSnapshot {
+fn inspect_host_fs(mount_dir: &Path, user_home: &str) -> HostFsSnapshot {
     if !mount::is_ext4_mounted(mount_dir).unwrap_or(false) {
         return HostFsSnapshot::empty();
     }
@@ -180,8 +171,6 @@ fn inspect_host_fs(container: &str, mount_dir: &Path, user_home: &str) -> HostFs
             CONTAINER_PROFILE_ENV_PATH.trim_start_matches('/'),
         ))
         .is_ok();
-    let cfg_res =
-        read_config_from_root_for_home(container, &root, user_home, None, Vec::new()).ok();
     let paths = discover_host_managers(&root, user_home);
 
     let cache_bytes = root.dir_size_bytes(Path::new(&home_rel_subpath(user_home, ".cache/mise")))
@@ -197,12 +186,6 @@ fn inspect_host_fs(container: &str, mount_dir: &Path, user_home: &str) -> HostFs
         layout_compliant: dirs_ok
             && files_ok
             && layout_schema_version == Some(CONTAINER_LAYOUT_SCHEMA_VERSION),
-        mirror_preset: cfg_res
-            .as_ref()
-            .map_or(strata_protocol::rpc::ToolMirrorPreset::Official, |c| {
-                c.mirror_preset
-            }),
-        has_github_token: cfg_res.is_some_and(|c| c.has_github_token),
         cache_bytes,
         installs_bytes,
         paths,

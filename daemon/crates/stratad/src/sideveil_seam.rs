@@ -120,7 +120,7 @@ impl SideVeilBridgeSeam {
     }
 
     #[must_use]
-    pub(crate) fn update_hud(&self, params: HudSetParams) -> HudStateResult {
+    pub(crate) fn update_hud(&self, params: &HudSetParams) -> HudStateResult {
         self.hud.apply(params, self.is_connected())
     }
 

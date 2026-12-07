@@ -1,12 +1,47 @@
-import { Button, Card, EmptyState, Input } from '@gojona/ui';
+import { Button, Card, EmptyState, Input, StatusBanner } from '@gojona/ui';
 import { Copy, Laptop, Layers, Plus, Terminal } from 'lucide-react';
 import { useId, useState } from 'react';
 import { buildBootstrapCommand, isValidContainerId } from '../shared/strataFormat.ts';
 import { STRATA_PROTOCOL } from '../types.ts';
 
+/** Props accepted by `NoContainerEmpty`. */
+export interface NoContainerEmptyProps {
+  sectionName: string;
+  onGoOverview: () => void;
+  onGoSettings: () => void;
+}
+
+/** Shared empty-state card rendered when a non-overview KSU tab has zero containers. */
+export function NoContainerEmpty({
+  sectionName,
+  onGoOverview,
+  onGoSettings,
+}: NoContainerEmptyProps) {
+  return (
+    <Card className="p-5">
+      <EmptyState
+        icon={<Layers className="size-7" />}
+        title={`暂无容器，无法管理${sectionName}`}
+        description="请先前往「概览」自定义容器名称并创建容器，或前往「设置」开启局域网配对连接电脑端 Strata Desktop。"
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button size="sm" variant="primary" onClick={onGoOverview}>
+              前往概览创建
+            </Button>
+            <Button size="sm" variant="secondary" onClick={onGoSettings}>
+              前往系统设置
+            </Button>
+          </div>
+        }
+      />
+    </Card>
+  );
+}
+
 /** Props accepted by `ZeroContainerCard`. */
 export interface ZeroContainerCardProps {
   daemonOnline: boolean;
+  userNsSupported?: boolean;
   busy?: boolean;
   onOpenSettings: () => void;
   onCopyText: (text: string, label: string) => Promise<void>;
@@ -16,6 +51,7 @@ export interface ZeroContainerCardProps {
 /** Onboarding card shown in KernelSU WebUI when zero containers are configured yet. */
 export function ZeroContainerCard({
   daemonOnline,
+  userNsSupported,
   busy = false,
   onOpenSettings,
   onCopyText,
@@ -50,6 +86,14 @@ export function ZeroContainerCard({
 
   return (
     <Card className="flex flex-col gap-4 p-5">
+      {userNsSupported === false ? (
+        <StatusBanner
+          tone="warning"
+          title="当前内核未启用 CONFIG_USER_NS"
+          description="默认标准隔离与 systemd 初始化需要开启 USER_NS 的内核。若暂无兼容内核，创建后可在「容器配置 → 调试透传与内核诊断」开启「宿主机环境直通 (FullHostRuntime)」并切换为「轻量 (lightweight)」模式以兼容启动。"
+        />
+      ) : null}
+
       <EmptyState
         icon={<Layers className="size-8" />}
         title="尚未创建容器"

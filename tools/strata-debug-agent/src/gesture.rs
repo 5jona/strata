@@ -61,9 +61,9 @@ pub(crate) fn compute_edge_swipe_points(
     duration_ms: u64,
     cancel_back: bool,
 ) -> Vec<(i32, i32, u64)> {
-    let y = (((g.logical_h as f64) * y_percent.clamp(5.0, 95.0) / 100.0).round() as i32)
+    let y = ((f64::from(g.logical_h) * y_percent.clamp(5.0, 95.0) / 100.0).round() as i32)
         .clamp(0, g.logical_h - 1);
-    let dist_px = ((distance_dp * (g.dpi as f64) / 160.0).round() as i32).max(12);
+    let dist_px = ((distance_dp * f64::from(g.dpi) / 160.0).round() as i32).max(12);
     let (x0, x1) = if side == "left" {
         (1, (1 + dist_px).min(g.logical_w - 2))
     } else {

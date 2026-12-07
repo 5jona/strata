@@ -11,7 +11,7 @@ use tokio::io::unix::AsyncFd;
 
 use crate::error::{DaemonError, DaemonResult};
 use crate::manager::host_exec::spawn_host_exec_bridge;
-use crate::manager::launch::{build_stage2_spec, spawn_stage2_init};
+use crate::manager::launch::{build_stage2_spec, check_host_kernel_for_start, spawn_stage2_init};
 use crate::manager::{ContainerManager, ContainerSlot, StopOutcome};
 
 impl ContainerManager {
@@ -90,7 +90,7 @@ impl ContainerManager {
             )
         })
         .await
-        .map_err(|e| DaemonError::join("teardown join", e))??;
+        .map_err(|e| DaemonError::join("teardown join", &e))??;
 
         {
             let mut live = slot.state.write().await;
@@ -135,12 +135,24 @@ impl ContainerManager {
         self.emit_state_changed(id, prev_phase, ContainerPhase::Starting)
             .await;
 
+        if !cfg.host_runtime {
+            let cap_cfg = cfg.clone();
+            let cap_res =
+                tokio::task::spawn_blocking(move || check_host_kernel_for_start(&cap_cfg))
+                    .await
+                    .map_err(|e| DaemonError::join("kernel caps check join", &e))?;
+            if let Err(msg) = cap_res {
+                self.mark_failed(id, slot, &msg).await;
+                return Err(DaemonError::InvalidState(msg));
+            }
+        }
+
         let mount_cfg = cfg.clone();
         let mdir = self.module_dir.clone();
         let mount_res =
             tokio::task::spawn_blocking(move || storage::mount_rootfs(&mount_cfg, mdir.as_deref()))
                 .await
-                .map_err(|e| DaemonError::join("mount join", e))?;
+                .map_err(|e| DaemonError::join("mount join", &e))?;
 
         if let Err(err) = mount_res {
             let daemon_err = DaemonError::from(err);
@@ -172,7 +184,7 @@ impl ContainerManager {
         let spawn_res =
             tokio::task::spawn_blocking(move || spawn_stage2_init(&self_exe, &log_path, &spec))
                 .await
-                .map_err(|e| DaemonError::join("spawn join", e))?;
+                .map_err(|e| DaemonError::join("spawn join", &e))?;
 
         let crate::manager::launch::Stage2Spawned {
             mut child,

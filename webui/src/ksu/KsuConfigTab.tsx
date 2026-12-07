@@ -17,6 +17,7 @@ import { SshKeysCard } from './SshKeysCard.tsx';
 /** Props accepted by `KsuConfigTab`. */
 export interface KsuConfigTabProps {
   config: ContainerConfig | null;
+  userNsSupported?: boolean;
   sshKeys: readonly string[];
   busy: boolean;
   onSaveConfig: (patch: ContainerConfigPatchParams) => Promise<boolean>;
@@ -27,6 +28,7 @@ export interface KsuConfigTabProps {
 /** Tab 3: container runtime settings, debug passthrough, and SSH key management. */
 export function KsuConfigTab({
   config,
+  userNsSupported,
   sshKeys,
   busy,
   onSaveConfig,
@@ -218,6 +220,11 @@ export function KsuConfigTab({
           <DebugPassthroughCard
             hostRuntime={hostRuntime}
             onHostRuntimeChange={setHostRuntime}
+            userNsSupported={userNsSupported}
+            onEnableCompatMode={() => {
+              setHostRuntime(true);
+              setInitMode('lightweight');
+            }}
             extraCharDevs={extraCharDevs}
             onExtraCharDevsChange={setExtraCharDevs}
             extraMounts={extraMounts}

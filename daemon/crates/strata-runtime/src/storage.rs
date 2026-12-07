@@ -148,12 +148,8 @@ pub fn teardown_container_graceful(
     let unmounted_paths = mount::unmount_tree(mount_dir).unwrap_or(0);
     let detached_loops = loopdev::detach_image_loops(image_path).unwrap_or(0);
 
-    let residual_mounts = mount::mount_points_under(mount_dir)
-        .map(|v| v.len())
-        .unwrap_or(0);
-    let residual_loops = loopdev::find_image_loops(image_path)
-        .map(|v| v.len())
-        .unwrap_or(0);
+    let residual_mounts = mount::mount_points_under(mount_dir).map_or(0, |v| v.len());
+    let residual_loops = loopdev::find_image_loops(image_path).map_or(0, |v| v.len());
 
     Ok(StorageCleanupReport {
         drained_pids,

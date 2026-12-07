@@ -1,4 +1,4 @@
-import { copyTextWithFallback, useToast } from '@gojona/ui';
+import { copyTextWithFallback, StatusBanner, useToast } from '@gojona/ui';
 import { useState } from 'react';
 import { formatBytes, formatSshCommand } from '../lib/format.ts';
 import { buildPreviewSshTarget, resolveLaunchSshTarget } from '../lib/sshTarget.ts';
@@ -10,6 +10,7 @@ import type {
   ContainerServiceRuntime,
   ContainerStatusSnapshot,
   DaemonSummarySnapshot,
+  KernelCapabilitiesResult,
 } from '../types/protocol.ts';
 import { STRATA_METHODS } from '../types/rpc.ts';
 import { ContainerCard } from './ContainerCard.tsx';
@@ -22,6 +23,7 @@ export interface ContainersViewProps {
   device: DeviceProfile | null;
   transport: StrataTransport | null;
   daemonStatus: DaemonSummarySnapshot | null;
+  capabilities?: KernelCapabilitiesResult | null;
   containers: ContainerStatusSnapshot[];
   selectedContainerId?: string;
   onSelectContainer: (id: string | undefined) => void;
@@ -41,6 +43,7 @@ export function ContainersView({
   device,
   transport,
   daemonStatus,
+  capabilities,
   containers,
   onSelectContainer,
   loading,
@@ -105,6 +108,14 @@ export function ContainersView({
       />
 
       <ContainersKpiStrip containers={containers} />
+
+      {capabilities && !capabilities.userNs && containers.some((c) => !c.hostRuntime) && (
+        <StatusBanner
+          tone="warning"
+          title="目标设备内核未启用 CONFIG_USER_NS"
+          description="标准隔离容器无法在当前内核下启动。请为设备刷入支持 USER_NS 的内核，或在 KernelSU WebUI 中开启宿主机直通并切换为轻量模式。"
+        />
+      )}
 
       {filtered.length === 0 && !loading ? (
         <ContainersEmptyState

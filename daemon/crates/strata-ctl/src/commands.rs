@@ -97,7 +97,7 @@ pub(crate) fn handle_task(
                 return Err("usage: strata [-c <id>] task run <command> [args...]".to_owned());
             }
             client.run_streaming_task(
-                TaskRunParams {
+                &TaskRunParams {
                     container,
                     command: rest[1..].to_vec(),
                     cwd: None,

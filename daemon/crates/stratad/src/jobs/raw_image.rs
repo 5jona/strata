@@ -76,7 +76,7 @@ pub(super) fn write_raw_image_stream<R, F>(
     image_path: &Path,
     max_decompressed_bytes: u64,
     expected_sha256: Option<&str>,
-    cancel: Arc<AtomicBool>,
+    cancel: &Arc<AtomicBool>,
     on_progress: &mut F,
 ) -> RuntimeResult<u64>
 where
@@ -98,14 +98,14 @@ where
             source,
         })?;
 
-    let wire_reader = WireHashReader::new(reader, Arc::clone(&cancel));
+    let wire_reader = WireHashReader::new(reader, Arc::clone(cancel));
     let (wire_reader, written_bytes) = if gzip_compressed {
         let mut gz = GzDecoder::new(wire_reader);
         let written = copy_sparse_bounded(
             &mut gz,
             &mut dst,
             max_decompressed_bytes,
-            &cancel,
+            cancel,
             on_progress,
         )?;
         (gz.into_inner(), written)
@@ -115,7 +115,7 @@ where
             &mut wr,
             &mut dst,
             max_decompressed_bytes,
-            &cancel,
+            cancel,
             on_progress,
         )?;
         (wr, written)
@@ -216,7 +216,7 @@ pub(super) fn provision_from_raw_image<R, F>(
     max_decompressed_bytes: u64,
     ssh_keys: &[String],
     module_dir: Option<&Path>,
-    cancel: Arc<AtomicBool>,
+    cancel: &Arc<AtomicBool>,
     on_progress: &mut F,
 ) -> RuntimeResult<bool>
 where
@@ -291,7 +291,7 @@ mod tests {
             &out_img,
             256 * 1024,
             Some(&expected_hex),
-            Arc::clone(&cancel),
+            &cancel,
             &mut |_, _| {},
         )
         .expect("img.gz with matching wire sha256 must succeed");
@@ -304,7 +304,7 @@ mod tests {
             &out_img,
             64 * 1024,
             None,
-            cancel,
+            &cancel,
             &mut |_, _| {},
         );
         assert!(bomb_err.is_err());

@@ -10,12 +10,7 @@ export interface InstalledToolGroupCardProps {
   onUpgradeTool: (item: InstalledToolItem) => void;
   onUninstallVersion: (item: InstalledToolItem) => void;
   onUseVersion: (manager: ToolManagerKind, name: string, version: string, scope: 'global') => void;
-  onOpenVersionPicker: (
-    mode: 'install' | 'use',
-    manager: ToolManagerKind,
-    name: string,
-    ver?: string,
-  ) => void;
+  onOpenVersionPicker: (manager: ToolManagerKind, name: string, ver?: string) => void;
 }
 
 /** Compact row displaying tool name, active version, and concise update/version/uninstall actions. */
@@ -81,7 +76,7 @@ export function InstalledToolGroupCard({
             size="sm"
             variant="ghost"
             disabled={disabled}
-            onClick={() => onOpenVersionPicker('install', grp.manager, grp.name, active.version)}
+            onClick={() => onOpenVersionPicker(grp.manager, grp.name, active.version)}
           >
             换版本
           </Button>

@@ -1,4 +1,4 @@
-//! Pure parsers and validators for kernel diagnostics, SQLite read-only safety, KSU, and input devices.
+//! Pure parsers and validators for kernel diagnostics, SQLite read-only safety, and input devices.
 
 use std::sync::OnceLock;
 
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 fn watchdog_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)(oplus_secure_guard|malicious_app|Kernel panic|BUG:|Unable to handle kernel|Call trace:|reboot,)").ok()
+        Regex::new(r"(?i)(Kernel panic|BUG:|Unable to handle kernel|Call trace:|watchdog|soft lockup|hard LOCKUP|reboot,)").ok()
     })
     .as_ref()
 }
@@ -153,20 +153,6 @@ pub(crate) fn parse_getevent_devices(text: &str) -> Vec<Value> {
     devices
 }
 
-/// Parses KernelSU `module.prop` key=value lines.
-pub(crate) fn parse_module_prop(text: &str) -> serde_json::Map<String, Value> {
-    let mut props = serde_json::Map::new();
-    for line in text.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            let key = k.trim();
-            if !key.is_empty() && !key.starts_with('#') {
-                props.insert(key.to_owned(), json!(v.trim()));
-            }
-        }
-    }
-    props
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,7 +176,7 @@ mod tests {
         assert!(validate_sysfs_path("/sys/../etc/passwd").is_err());
 
         let p = parse_pstore_text(
-            "[12.3] oplus_secure_guard_new: reboot,malicious_app\n[12.4] end\n",
+            "[12.3] Kernel panic - not syncing: watchdog reset\n[12.4] end\n",
             10,
         );
         assert_eq!(p["watchdogHits"].as_array().map(Vec::len), Some(1));

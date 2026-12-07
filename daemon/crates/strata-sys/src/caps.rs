@@ -50,7 +50,7 @@ pub fn apply_cap_profile_for(
     // Drop undesired bounding capabilities first while CAP_SETPCAP is still held.
     for bit in drops {
         // SAFETY: `PR_CAPBSET_DROP` takes a single capability number and zero trailing arguments.
-        let rc = unsafe { libc::prctl(libc::PR_CAPBSET_DROP, bit as libc::c_ulong, 0, 0, 0) };
+        let rc = unsafe { libc::prctl(libc::PR_CAPBSET_DROP, libc::c_ulong::from(bit), 0, 0, 0) };
         if rc < 0 {
             let err = std::io::Error::last_os_error();
             if !matches!(err.raw_os_error(), Some(libc::EINVAL | libc::EPERM)) {

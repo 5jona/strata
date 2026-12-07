@@ -57,7 +57,7 @@ pub(crate) fn provision_from_reader<R, F>(
     size_bytes: u64,
     ssh_keys: &[String],
     module_dir: Option<&Path>,
-    cancel: Arc<AtomicBool>,
+    cancel: &Arc<AtomicBool>,
     mut on_progress: F,
 ) -> RuntimeResult<bool>
 where
@@ -115,7 +115,7 @@ fn provision_from_tar<R, F>(
     size_bytes: u64,
     ssh_keys: &[String],
     module_dir: Option<&Path>,
-    cancel: Arc<AtomicBool>,
+    cancel: &Arc<AtomicBool>,
     on_progress: &mut F,
 ) -> RuntimeResult<bool>
 where

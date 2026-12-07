@@ -16,8 +16,8 @@ use tokio::process::Command;
 use crate::error::{DaemonError, DaemonResult};
 use crate::tools::user_home::resolve_tool_user;
 
-pub(super) const MISE_MIRRORS_ENV_REL: &str = "etc/strata/mise/mirrors.env";
-pub(super) const MISE_SECRETS_ENV_REL: &str = "etc/strata/mise/secrets.env";
+const MISE_MIRRORS_ENV_REL: &str = "etc/strata/mise/mirrors.env";
+const MISE_SECRETS_ENV_REL: &str = "etc/strata/mise/secrets.env";
 const MAX_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 256 * 1024;
 
@@ -31,7 +31,7 @@ pub(super) struct ExecOutput {
 }
 
 /// Parses `KEY="VALUE"` or `export KEY="VALUE"` lines from Strata env files.
-pub(super) fn parse_env_assignments(raw: &str) -> BTreeMap<String, String> {
+fn parse_env_assignments(raw: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -73,20 +73,6 @@ fn unquote_shell_value(raw: &str) -> String {
     raw.to_owned()
 }
 
-/// Escapes `val` inside double quotes for POSIX `export KEY="..."` files.
-pub(super) fn quote_posix_env(val: &str) -> String {
-    let mut out = String::with_capacity(val.len() + 2);
-    out.push('"');
-    for ch in val.chars() {
-        if matches!(ch, '"' | '\\' | '$' | '`') {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out.push('"');
-    out
-}
-
 /// Reads a regular UTF-8 file inside `root` safely without following symlinks.
 pub(super) fn read_root_utf8(root: &RootDir, rel: &str) -> Option<String> {
     let bytes = root.read_file(Path::new(rel)).ok()?;
@@ -94,7 +80,7 @@ pub(super) fn read_root_utf8(root: &RootDir, rel: &str) -> Option<String> {
 }
 
 /// Loads mirror + secret env overrides from the mounted container rootfs without leaking to logs.
-pub(super) fn load_container_tool_env_from_root(root: &RootDir) -> BTreeMap<String, String> {
+fn load_container_tool_env_from_root(root: &RootDir) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     for rel in [MISE_MIRRORS_ENV_REL, MISE_SECRETS_ENV_REL] {
         if let Some(raw) = read_root_utf8(root, rel) {
@@ -207,7 +193,7 @@ pub(super) async fn run_container_command_as_user(
         Err(e) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            return Err(DaemonError::join("tool exec check", e));
+            return Err(DaemonError::join("tool exec check", &e));
         }
     }
 
@@ -304,6 +290,5 @@ INVALID KEY=foo
             Some("ghp_abc$123")
         );
         assert!(!parsed.contains_key("INVALID KEY"));
-        assert_eq!(quote_posix_env("ghp_$a"), "\"ghp_\\$a\"");
     }
 }

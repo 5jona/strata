@@ -18,6 +18,7 @@ pub(crate) struct LogEntry {
     pub(crate) repeat: u32,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_one(v: &u32) -> bool {
     *v <= 1
 }

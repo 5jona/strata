@@ -32,6 +32,8 @@ jobs:
     env:
       CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: "${{ github.workspace }}/scripts/aarch64-android-linker.sh"
       CC_aarch64_linux_android: "${{ github.workspace }}/scripts/aarch64-android-linker.sh"
+      CC_aarch64_unknown_linux_musl: "${{ github.workspace }}/scripts/aarch64-musl-cc.sh"
+      AR_aarch64_unknown_linux_musl: "${{ github.workspace }}/scripts/aarch64-musl-ar.sh"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -68,6 +70,11 @@ jobs:
         with:
           components: rustfmt, clippy
           targets: aarch64-linux-android, aarch64-unknown-linux-musl
+
+      - name: Setup Zig (musl C cross-compiler)
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2

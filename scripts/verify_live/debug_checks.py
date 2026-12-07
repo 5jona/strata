@@ -41,7 +41,7 @@ def verify_debug_tools(dev: DeviceRunner, target_id: str | None = None) -> None:
         f"strata-debug --version failed: {ver_out.stderr or ver_out.stdout}"
     )
 
-    probe = _run_debug_json(dev, "strata-debug health --no-sf --no-sideveil", target_id)
+    probe = _run_debug_json(dev, "strata-debug health --no-sf", target_id)
     assert "package" in probe, f"strata-debug health missing package field: {probe}"
 
     legacy_adb = dev.container_cmd(

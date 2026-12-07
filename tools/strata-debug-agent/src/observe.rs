@@ -241,7 +241,7 @@ pub(crate) async fn run_observe(opts: &ObserveOpts) -> Value {
         60,
         true,
     );
-    let health_fut = collect_health_with_snapshot(pkg_arg, win_text, post_fg, true, false, None);
+    let health_fut = collect_health_with_snapshot(pkg_arg, win_text, post_fg, true, false);
     let cdp_fut = async {
         if opts.include_cdp {
             Some(cdp::audit_webview(resolved_pkg.as_deref(), opts.cdp_pid, None, None, 5.0).await)

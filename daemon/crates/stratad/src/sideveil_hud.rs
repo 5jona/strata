@@ -52,7 +52,7 @@ impl HudPreferences {
         }
     }
 
-    pub(crate) fn apply(&self, params: HudSetParams, sideveil_connected: bool) -> HudStateResult {
+    pub(crate) fn apply(&self, params: &HudSetParams, sideveil_connected: bool) -> HudStateResult {
         if let Some(flag) = params.enabled {
             self.enabled.store(flag, Ordering::Relaxed);
         }

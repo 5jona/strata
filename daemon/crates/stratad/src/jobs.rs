@@ -327,7 +327,7 @@ impl ProvisionJobManager {
                 size_bytes,
                 &ssh_keys,
                 mdir.as_deref(),
-                cancel,
+                &cancel,
                 move |stage, bytes_done| {
                     let this = Arc::clone(&this);
                     let jid = jid.clone();
@@ -341,7 +341,7 @@ impl ProvisionJobManager {
             )
         })
         .await
-        .map_err(|e| DaemonError::join("provision join", e))??;
+        .map_err(|e| DaemonError::join("provision join", &e))??;
 
         let rollback_cfg = cfg.clone();
         let live_cfg = cfg.clone();

@@ -1,7 +1,12 @@
 import type { CopyFeedbackStatus } from '@gojona/ui';
 import { Badge, Button, Card, ControlTile } from '@gojona/ui';
 import { MousePointerClick, Play, RotateCw, Square, Terminal, Tv, Wifi } from 'lucide-react';
-import { formatBytes, formatUptime, PHASE_META } from '../shared/strataFormat.ts';
+import {
+  formatBytes,
+  formatContainerError,
+  formatUptime,
+  PHASE_META,
+} from '../shared/strataFormat.ts';
 import type { ContainerStatusSnapshot, HudStateResult } from '../types.ts';
 import type { QuickLifecycleAction } from './useStrataQuickPanel.ts';
 
@@ -70,6 +75,12 @@ export function QuickControlSection({
         {imageMissing ? (
           <p className="text-[11px] text-[var(--warning)]">
             尚未初始化系统镜像。请连接电脑端 Strata Desktop 或在 KernelSU 管理页查看初始化命令。
+          </p>
+        ) : null}
+
+        {container.phase === 'failed' && container.lastError ? (
+          <p className="text-[11px] leading-snug text-[var(--danger)]">
+            {formatContainerError(container.lastError)}
           </p>
         ) : null}
 

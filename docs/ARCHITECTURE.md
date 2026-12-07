@@ -66,7 +66,7 @@ Every crate inherits `[lints] workspace = true`, forbids `mod.rs` (uses `foo.rs`
 - `netstack.rs`, `netstack/*`: Host `uid=0` userspace TCP/IP stack (`smoltcp` over `/dev/tun`) bridging each container's `NET_NS` to host sockets, serving dynamic DNS at `10.200.0.1:53`, and forwarding inbound SSH and container ports.
 - `web.rs`, `web/*`: Embedded `axum` Bearer-authenticated HTTP/WebSocket control plane (`GET /api/info`, `POST /api/rpc`, `GET /ws/events`, `GET/DELETE /ws/pty/:id`), CORS + `http://tauri.localhost` origin allowlist, and detached PTY session eviction.
 - `manager.rs`, `manager/{host_exec,launch,leases,lifecycle_ops,ops,snapshot,state,supervisor}.rs`: Multi-container lifecycle serialization, slot/port reservation locks, `host-exec` Unix `SCM_RIGHTS` bridge, session/temp-mount leases, maintenance operations, status snapshots, and `pidfd` + `AsyncFd` restart supervision.
-- `services.rs`, `services/*`, `tools.rs`, `tools/*`, `catalog.rs`, `catalog/*`, `jobs.rs`, `jobs/*`, `wakelock.rs`: In-container managed autostart services, container tool management (`mise`/`uv`/distro packages), HTTPS simplestreams image catalog, background provisioning jobs, and serialized wake-lock manager.
+- `services.rs`, `services/*`, `tools.rs`, `tools/*`, `catalog.rs`, `catalog/*`, `jobs.rs`, `jobs/*`, `wakelock.rs`: In-container managed autostart services, passive container tool discovery and maintenance (`tools.status`/`list`/`upgrade`/`uninstall`/`versions`/`use`), HTTPS simplestreams image catalog, background provisioning jobs, and serialized wake-lock manager.
 - `task_runner.rs`, `task_runner/io.rs`: Headless streaming command/Python runner with ordered `task.output` -> `task.exit` delivery and ring-buffer log replay.
 - `config_store.rs`, `config_store/*`, `net_watcher.rs`: Atomic config persistence, shutdown-aware `inotify` reloader, and netlink DNS re-sync trigger.
 - `sideveil_seam.rs`, `sideveil_seam/{bridge,session}.rs`, `sideveil_hud.rs`: Dual-channel `EventHub`, `sideveil-plugin-sdk`-backed auto-reconnecting `hub.sock` NDJSON bridge (`PluginBackendRunner` / `PluginBackendHandle`), and Native HUD publisher.
@@ -83,7 +83,7 @@ Every crate inherits `[lints] workspace = true`, forbids `mod.rs` (uses `foo.rs`
 | --- | --- | --- |
 | SideVeil Plugin & KSU WebUI | `webui/`, `module/plugins/strata.manager/manifest.json`, `out/stage/` | React 19 + TS + Tailwind v4 frontends built into `out/stage/plugins/strata.manager/web/` and `out/stage/webroot/` (invoking `strata rpc ... </dev/null`). |
 | Desktop Companion | `desktop/` (`src/`, `crates/strata-desktop-core/`, `src-tauri/`) | Cross-platform Tauri v2 desktop manager featuring USB ADB forwarding, LAN Bearer pairing, xterm.js WebGL2 binary-flow-controlled PTY shell, container provisioning, tool management, and managed service controls. |
-| In-Container Bridge | `module/container/host-exec`, `module/container/setup-container.sh` | Host bridge (`strata-debug host-exec` via `SCM_RIGHTS` socket or `nsenter -t 1`) and canonical Ubuntu/Debian provisioning helper (`systemd` + `openssh-server` + `sudo` + `defaultUser` + `mise` + `uv`). |
+| In-Container Bridge | `module/container/host-exec`, `module/container/setup-container.sh` | Host bridge (`strata-debug host-exec` via `SCM_RIGHTS` socket or `nsenter -t 1`) and canonical Ubuntu/Debian provisioning helper (`systemd` + `openssh-server` + `sudo` + `defaultUser`). |
 | Device Debug Agent | `tools/strata-debug-agent/` | Pure-Rust static musl (`aarch64-unknown-linux-musl`, zero `PT_INTERP`) single binary `strata-debug` covering WebView CDP, logcat, input injection, visual capture, UI automation, Perfetto tracing, and kernel diagnostics. |
 | PC-Side MCP Server | `tools/strata-mcp/` | Async Rust stdio MCP server (`strata-mcp`) exposing device debugging tools over SSH ControlMaster with multi-device failover. |
 | Live Verification | `scripts/verify-live.py`, `scripts/verify_live/` | On-device integration checks (`runner.py`, `core_checks.py`, `debug_checks.py`, `sideveil_checks.py`) over `auto\|ssh\|adb\|host-exec\|local`. |
@@ -140,7 +140,7 @@ Stopped / Failed ---> Starting ---> Running ---> Stopping ---> Stopped
   - `daemon.*`: `ping`, `status`, `health`, `capabilities`, `logs`, `reloadConfig`
   - `web.*` & `distro.*`: `web.status`, `web.configure`, `web.rotateToken`, `distro.catalog`
   - `container.*`: `list`, `status`, `start`, `stop`, `restart`, `create`, `delete`, `setDefault`, `resize`, `clone`, `jobStatus`, `jobCancel`, `logs`, `syncDns`, `compact`, `fsck`, `backup`, `backupStart`, `configGet`, `configPatch`, `sshKeyList`, `sshKeyAdd`, `sshKeyRemove`
-  - `service.*` & `tools.*`: managed service CRUD/control and container `mise`/`uv`/package management (`tools.*`)
+  - `service.*` & `tools.*`: managed service CRUD/control and passive container tool discovery/maintenance (`tools.status`, `tools.list`, `tools.upgrade`, `tools.uninstall`, `tools.versions`, `tools.use`)
   - `session.*` (`LocalCtl` only): `acquire`, `release`
   - `task.*`: `run`, `cancel`, `list`, `logs`
   - `hud.*` & events: `hud.state`, `hud.set`, `events.subscribe`
@@ -158,7 +158,7 @@ Stopped / Failed ---> Starting ---> Running ---> Stopping ---> Stopped
 - **Transport**: PC stdio MCP server (`tools/strata-mcp/`) <-> SSH ControlMaster with multi-device auto-failover <-> in-container static musl `strata-debug` binary (`tools/strata-debug-agent/`, deployed to `/usr/local/bin/strata-debug`).
 - **Tool Coverage**:
   - Multi-device & core: device discovery/select, health snapshot, hot-reload/verify (`scripts/reload.sh`), WebView CDP audit/eval/console/targets/forward, incremental logcat cursor, `/dev/uinput` gesture replay, visual screencap checks, atomic `observe_step`, Perfetto ring-buffer/analyze, and pstore/tracefs/kernel diagnostics and probes.
-  - Android host & container: app control/inspect, APK install, UI tree dump/tap, SQLite read-only query, LSPosed inspect, KernelSU inspect, file transfer, and arbitrary host/container exec.
+  - Android host & container: app control/inspect, APK install, UI tree dump/tap, SQLite read-only query, system/kernel diagnostics, container environment introspection, file transfer, and arbitrary host/container exec.
 
 ## 5. Android 16+ / 17+ GKI & ColorOS Watchdog Invariants
 

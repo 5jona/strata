@@ -1,12 +1,12 @@
-//! Streaming mutation task orchestration (`install`, `uninstall`, `upgrade`).
+//! Streaming mutation task orchestration (`uninstall`, `upgrade`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use strata_protocol::EventEnvelope;
 use strata_protocol::rpc::{
-    TaskRunParams, TaskRunResult, ToolManagerKind, ToolsInstallParams, ToolsStateChangedPayload,
-    ToolsUninstallParams, ToolsUpgradeParams, events,
+    TaskRunParams, TaskRunResult, ToolManagerKind, ToolsStateChangedPayload, ToolsUninstallParams,
+    ToolsUpgradeParams, events,
 };
 use tokio::sync::OwnedMutexGuard;
 
@@ -14,9 +14,7 @@ use crate::error::{DaemonError, DaemonResult};
 use crate::sideveil_seam::{EventHub, PluginEventSink};
 use crate::task_runner::TaskRunOptions;
 use crate::tools::ToolsManager;
-use crate::tools::action_cmds::{
-    build_install_command, build_uninstall_command, build_upgrade_command,
-};
+use crate::tools::action_cmds_mut::{build_uninstall_command, build_upgrade_command};
 use crate::tools::discovery::resolve_live_tool_bins;
 use crate::tools::exec::load_container_tool_env_from_mount;
 use crate::tools::user_home::{resolve_tool_home, resolve_tool_user};
@@ -28,30 +26,6 @@ fn task_user_for_manager(manager: Option<ToolManagerKind>, default_user: &str) -
         Some(ToolManagerKind::Mise | ToolManagerKind::Uv) => default_user.to_owned(),
         _ => "root".to_owned(),
     }
-}
-
-pub(super) async fn install(
-    tools: &ToolsManager,
-    params: ToolsInstallParams,
-) -> DaemonResult<TaskRunResult> {
-    let (container, ns_pid, cfg) = tools
-        .manager
-        .running_target(params.container.as_deref())
-        .await?;
-    let lock_guard = tools.try_acquire_write_lock(&container).await?;
-    let mount_dir = PathBuf::from(&cfg.mount_dir);
-    let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
-        .await
-        .map_err(|e| DaemonError::join("tools.install env", e))?;
-    let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
-    let target_user = resolve_tool_user(&cfg);
-    let command = build_install_command(params.manager, &params.packages, params.pin, &bins)?;
-    let run_user = task_user_for_manager(Some(params.manager), target_user);
-
-    launch_locked_task(
-        tools, container, command, env, "install", &run_user, lock_guard,
-    )
-    .await
 }
 
 pub(super) async fn uninstall(
@@ -66,7 +40,7 @@ pub(super) async fn uninstall(
     let mount_dir = PathBuf::from(&cfg.mount_dir);
     let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
         .await
-        .map_err(|e| DaemonError::join("tools.uninstall env", e))?;
+        .map_err(|e| DaemonError::join("tools.uninstall env", &e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
     let command = build_uninstall_command(params.manager, &params.packages, &bins)?;
     let run_user = task_user_for_manager(Some(params.manager), resolve_tool_user(&cfg));
@@ -95,7 +69,7 @@ pub(super) async fn upgrade(
     let mount_dir = PathBuf::from(&cfg.mount_dir);
     let env = tokio::task::spawn_blocking(move || load_container_tool_env_from_mount(&mount_dir))
         .await
-        .map_err(|e| DaemonError::join("tools.upgrade env", e))?;
+        .map_err(|e| DaemonError::join("tools.upgrade env", &e))?;
     let bins = resolve_live_tool_bins(tools, &container, ns_pid, &cfg, &env).await;
     let target_user = resolve_tool_user(&cfg);
     let target_home = resolve_tool_home(&cfg);

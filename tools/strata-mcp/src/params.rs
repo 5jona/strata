@@ -238,11 +238,9 @@ pub(crate) struct SqliteInspectParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SystemInspectParams {
-    /// Mode: "ksu_modules" | "inputs" | "sysfs" | "lsposed_modules" | "lsposed_logs" | "pstore" | "dmesg" | "tracing".
+    /// Mode: "inputs" | "sysfs" | "pstore" | "dmesg" | "tracing".
     pub(crate) mode: String,
     pub(crate) path: Option<String>,
-    pub(crate) module: Option<String>,
-    pub(crate) grep: Option<String>,
     pub(crate) filter: Option<String>,
     pub(crate) dir: Option<String>,
     pub(crate) limit: Option<usize>,
@@ -253,7 +251,7 @@ pub(crate) struct SystemInspectParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct KernelProbeParams {
-    /// Preset: "guard-audit" | "net-uid" | "sched-lat".
+    /// Preset: "net-uid" | "sched-lat".
     pub(crate) preset: String,
     pub(crate) duration_sec: Option<u64>,
     #[serde(flatten)]

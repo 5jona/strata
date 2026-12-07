@@ -164,6 +164,7 @@ function StrataDesktopShell() {
                 device={activeDevice}
                 transport={activeTransport}
                 daemonStatus={workspace.daemonStatus}
+                capabilities={workspace.capabilities}
                 containers={workspace.containers}
                 selectedContainerId={workspace.selectedContainerId}
                 onSelectContainer={workspace.setSelectedContainerId}
@@ -192,6 +193,7 @@ function StrataDesktopShell() {
             {activeView === 'install' && (
               <InstallView
                 transport={activeTransport}
+                capabilities={workspace.capabilities}
                 containers={workspace.containers}
                 activeJobs={workspace.activeJobs}
                 onDismissJob={workspace.dismissJob}

@@ -168,18 +168,9 @@ pub(crate) enum SystemCmd {
         #[arg(long, default_value_t = 40)]
         limit: usize,
     },
-    Ksu {
-        mode: String,
-        path: Option<String>,
-    },
-    Lsposed {
-        mode: String,
-        #[arg(long)]
-        module: Option<String>,
-        #[arg(long)]
-        grep: Option<String>,
-        #[arg(long, default_value_t = 80)]
-        limit: usize,
+    Inputs,
+    Sysfs {
+        path: String,
     },
     Sqlite {
         mode: String,

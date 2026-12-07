@@ -182,13 +182,13 @@ test('MockStrataTransport supports tools.* RPC, core package protection, capabil
   assert.equal(caps.containerExemptionPresent, true);
   assert.equal(caps.systemdReady, true);
 
-  const installSshTask = await transport.invoke(STRATA_METHODS.TOOLS_INSTALL, {
+  const versions = await transport.invoke(STRATA_METHODS.TOOLS_VERSIONS, {
     container: 'main',
-    manager: 'apt',
-    packages: ['openssh-server', 'sudo'],
-    pin: false,
+    manager: 'mise',
+    name: 'python',
+    includePrerelease: false,
   });
-  assert.ok(installSshTask.taskId.startsWith('task-'));
+  assert.ok(versions.versions.length > 0);
 
   await assert.rejects(
     () =>
@@ -218,20 +218,14 @@ test('MockStrataTransport supports tools.* RPC, core package protection, capabil
   assert.equal(patched.config.initMode, 'lightweight');
   assert.equal(patched.config.defaultUser, 'devuser');
 
-  const cfgUpdated = await transport.invoke(STRATA_METHODS.TOOLS_CONFIG_SET, {
+  const useTask = await transport.invoke(STRATA_METHODS.TOOLS_USE, {
     container: 'main',
-    githubToken: 'ghp_1234567890abcdef',
+    manager: 'mise',
+    name: 'python',
+    version: '3.11.11',
+    scope: 'global',
   });
-  assert.equal(cfgUpdated.hasGithubToken, true);
-  assert.equal(cfgUpdated.githubTokenMasked, 'ghp_...cdef');
-
-  const task = await transport.invoke(STRATA_METHODS.TOOLS_INSTALL, {
-    container: 'main',
-    manager: 'uv',
-    packages: ['httpie'],
-    pin: true,
-  });
-  assert.ok(task.taskId.startsWith('task-'));
+  assert.ok(useTask.taskId.startsWith('task-'));
 
   await new Promise((r) => setTimeout(r, 650));
   assert.ok(events.some((e) => e.event === STRATA_EVENTS.TASK_OUTPUT));
@@ -242,19 +236,14 @@ test('MockStrataTransport supports tools.* RPC, core package protection, capabil
     container: 'main',
     checkOutdated: false,
   });
-  assert.ok(list.items.some((i) => i.name === 'httpie' && i.manager === 'uv'));
+  assert.ok(list.items.some((i) => i.name === 'python' && i.version === '3.11.11' && i.active));
 
-  const doctor = await transport.invoke(STRATA_METHODS.TOOLS_DOCTOR, { container: 'main' });
-  assert.equal(doctor.ok, true);
-
-  const clean = await transport.invoke(STRATA_METHODS.TOOLS_CACHE_CLEAN, {
+  const upgradeTask = await transport.invoke(STRATA_METHODS.TOOLS_UPGRADE, {
     container: 'main',
-    cleanMise: true,
-    cleanUv: true,
-    cleanApt: true,
-    pruneUnused: false,
+    packages: ['node'],
+    bump: true,
   });
-  assert.ok(clean.freedBytes > 0);
+  assert.ok(upgradeTask.taskId.startsWith('task-'));
 
   unsub();
   transport.dispose();

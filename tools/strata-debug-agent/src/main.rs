@@ -4,6 +4,7 @@ mod app;
 mod cdp;
 mod cli;
 mod dispatch;
+mod env_probe;
 mod gesture;
 mod health;
 mod host;
@@ -43,7 +44,7 @@ fn main() {
 
 async fn async_main(parsed: Cli) {
     if matches!(parsed.cmd, Command::ServeRpc) {
-        std::process::exit(rpc_loop::run_serve_rpc().await);
+        std::process::exit(Box::pin(rpc_loop::run_serve_rpc()).await);
     }
     if let Command::Cdp {
         sub: CdpCmd::Forward { port, target, pid },
@@ -63,7 +64,7 @@ async fn async_main(parsed: Cli) {
         return;
     }
 
-    let payload = dispatch::dispatch(parsed.cmd).await;
+    let payload = Box::pin(dispatch::dispatch(parsed.cmd)).await;
     println!("{payload}");
     if payload.get("ok").and_then(Value::as_bool) == Some(false) {
         std::process::exit(1);

@@ -163,13 +163,8 @@ pub(super) async fn dispatch_system(sub: SystemCmd) -> Value {
         SystemCmd::Pstore { dir } => system::collect_pstore(&dir).await,
         SystemCmd::Dmesg { limit, filter } => system::collect_dmesg(limit, filter.as_deref()).await,
         SystemCmd::Tracing { dir, limit } => system::inspect_tracing(&dir, limit),
-        SystemCmd::Ksu { mode, path } => system::inspect_ksu(&mode, path.as_deref()).await,
-        SystemCmd::Lsposed {
-            mode,
-            module,
-            grep,
-            limit,
-        } => system::inspect_lsposed(&mode, module.as_deref(), grep.as_deref(), limit).await,
+        SystemCmd::Inputs => system::inspect_inputs().await,
+        SystemCmd::Sysfs { path } => system::inspect_sysfs(&path).await,
         SystemCmd::Sqlite {
             mode,
             db_path,

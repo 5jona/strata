@@ -31,7 +31,7 @@ impl ContainerManager {
             Ok::<bool, strata_runtime::RuntimeError>(true)
         })
         .await
-        .map_err(|e| DaemonError::join("sync task failed", e))??;
+        .map_err(|e| DaemonError::join("sync task failed", &e))??;
         if !synced {
             return Err(DaemonError::ContainerNotRunning(format!(
                 "container '{id}' rootfs is not mounted"
@@ -52,7 +52,7 @@ impl ContainerManager {
         let lines =
             tokio::task::spawn_blocking(move || sync::read_log_tail(&path_for_read, max_lines))
                 .await
-                .map_err(|e| DaemonError::join("read logs join", e))?;
+                .map_err(|e| DaemonError::join("read logs join", &e))?;
         Ok(ContainerLogsResult {
             container: id,
             log_path: log_path.to_string_lossy().into_owned(),
@@ -82,7 +82,7 @@ impl ContainerManager {
             storage::compact_image(&cid, &entry, mdir.as_deref())
         })
         .await
-        .map_err(|e| DaemonError::join("compact join", e))??;
+        .map_err(|e| DaemonError::join("compact join", &e))??;
         Ok(res)
     }
 
@@ -99,7 +99,7 @@ impl ContainerManager {
         let cid = id.clone();
         let res = tokio::task::spawn_blocking(move || storage::fsck_image(&cid, &entry))
             .await
-            .map_err(|e| DaemonError::join("fsck join", e))??;
+            .map_err(|e| DaemonError::join("fsck join", &e))??;
         Ok(res)
     }
 
@@ -122,7 +122,7 @@ impl ContainerManager {
         let bytes_written =
             tokio::task::spawn_blocking(move || storage::backup_image_gzip(&src, &dst))
                 .await
-                .map_err(|e| DaemonError::join("backup join", e))??;
+                .map_err(|e| DaemonError::join("backup join", &e))??;
 
         let mut restarted = false;
         if was_running && self.start_locked(&id, &entry, &slot, false).await.is_ok() {
@@ -222,7 +222,7 @@ impl ContainerManager {
             })
         })
         .await
-        .map_err(|e| DaemonError::join("ssh-key join", e))??;
+        .map_err(|e| DaemonError::join("ssh-key join", &e))??;
         Ok(res)
     }
 }

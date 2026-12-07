@@ -64,7 +64,7 @@ pub(super) fn report_ready_pid_and_fd(ready_fd: Option<RawFd>, ns_pid: u32, tun_
 }
 
 pub(super) fn supervise_ns_pid(
-    pidfd: PidFd,
+    pidfd: &PidFd,
     ns_pid: u32,
     init_mode: InitMode,
 ) -> RuntimeResult<Infallible> {

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- Embedded read-only `rusqlite` SQLite engine (with WAL/SHM snapshot and FTS5 support) in `strata-debug`, compiled as static `aarch64-unknown-linux-musl` via `mise`-managed Zig 0.14.1 with zero external `sqlite3` dependency.
+- Added pre-flight `CONFIG_USER_NS` kernel capability validation in `stratad` container launch and actionable Chinese kernel/compatibility guidance across KernelSU WebUI, SideVeil Quick Panel, and Desktop.
+- Added unified container `$PATH` + `containerEnv` introspection (`strata-debug env`) and removed unused `tools.*` install/config/doctor/cache RPC surfaces.
+
+### Changed
+
+- Hardened Clippy performance and readability lints across `daemon`, `tools/strata-debug-agent`, `tools/strata-mcp`, and `desktop`, and aligned GitHub Actions CI/Release workflows with Zig musl cross-compilation.
+- Bumped all module, daemon, `strata-debug-agent`, `strata-mcp`, WebUI, plugin manifest, and Desktop versions to `v0.4.0` (`versionCode=400`).
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

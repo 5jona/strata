@@ -3,13 +3,38 @@
 use std::fs::OpenOptions;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use strata_protocol::ContainerConfig;
 use strata_protocol::constants::DEFAULT_LOG_MAX_BYTES;
+use strata_protocol::rpc::KernelCapabilitiesResult;
 use strata_runtime::{Stage2Spec, fs_atomic, spec_pipe};
-use strata_sys::{namespace, pidfd::PidFd, tun};
+use strata_sys::{kernel_caps, namespace, pidfd::PidFd, tun};
+
+/// Validates that the running host kernel satisfies requirements for launching `cfg`.
+pub(crate) fn validate_start_kernel_caps(
+    cfg: &ContainerConfig,
+    caps: &KernelCapabilitiesResult,
+) -> Result<(), String> {
+    if !cfg.host_runtime && !caps.user_ns {
+        return Err(
+            "kernel does not support CONFIG_USER_NS (userNs=false); standard isolated containers require a USER_NS-enabled kernel, or enable hostRuntime with lightweight init mode"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Probes host kernel capabilities when launching a standard (`!host_runtime`) container.
+pub(crate) fn check_host_kernel_for_start(cfg: &ContainerConfig) -> Result<(), String> {
+    if cfg.host_runtime {
+        return Ok(());
+    }
+    let caps = kernel_caps::probe_kernel_capabilities();
+    validate_start_kernel_caps(cfg, &caps)
+}
 
 /// Builds the serialized `Stage2Spec` for launching a container's PID 1 init process.
 pub(super) fn build_stage2_spec(id: &str, cfg: &ContainerConfig) -> Stage2Spec {
@@ -79,7 +104,6 @@ pub(super) fn spawn_stage2_init(
     let err_raw = err_write.as_raw_fd();
     let ready_raw = ready_child.as_raw_fd();
 
-    use std::os::unix::process::CommandExt;
     let mut cmd = Command::new(self_exe);
     cmd.arg("__init")
         .arg("--spec-fd")
@@ -143,4 +167,45 @@ pub(super) fn spawn_stage2_init(
         mnt_ns_inode,
         tun_fd,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_caps(user_ns: bool) -> KernelCapabilitiesResult {
+        KernelCapabilitiesResult {
+            kernel_release: "6.12.0".to_owned(),
+            pid_ns: user_ns,
+            ipc_ns: user_ns,
+            sysv_ipc: false,
+            user_ns,
+            net_ns: true,
+            overlay_fs: true,
+            fuse_fs: true,
+            cgroup_v2: true,
+            cgroup_pids: false,
+            cgroup_bpf: true,
+            io_uring: true,
+            kvm: false,
+            devtmpfs: false,
+            idmapped_mounts: user_ns,
+            tmpfs_xattr: user_ns,
+            posix_mqueue: false,
+            container_exemption_present: false,
+            systemd_ready: user_ns,
+            docker_ready: user_ns,
+        }
+    }
+
+    #[test]
+    fn validate_start_kernel_caps_checks_userns_unless_host_runtime() {
+        let mut cfg = ContainerConfig::default_for_id("main");
+        cfg.host_runtime = false;
+        assert!(validate_start_kernel_caps(&cfg, &sample_caps(false)).is_err());
+        assert!(validate_start_kernel_caps(&cfg, &sample_caps(true)).is_ok());
+
+        cfg.host_runtime = true;
+        assert!(validate_start_kernel_caps(&cfg, &sample_caps(false)).is_ok());
+    }
 }

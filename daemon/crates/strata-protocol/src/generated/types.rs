@@ -157,24 +157,6 @@ pub enum ToolUseScope {
     Home,
 }
 
-/// Mirror configuration preset for mise, apt, uv, npm, and cargo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolMirrorPreset {
-    Tuna,
-    Official,
-    Custom,
-}
-
-/// Health check severity for container layout and tool diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolDiagnosticStatus {
-    Ok,
-    Warn,
-    Error,
-}
-
 /// Embedded HTTP/WebSocket PC Console control-plane settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1240,8 +1222,6 @@ pub struct ToolsStatusResult {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outdated_tool_count: Option<usize>,
-    pub mirror_preset: ToolMirrorPreset,
-    pub has_github_token: bool,
     pub cache_bytes: u64,
     pub installs_bytes: u64,
 }
@@ -1308,121 +1288,6 @@ pub struct ToolsListResult {
     pub outdated_warning: Option<String>,
 }
 
-/// Parameters for tools.configGet.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsConfigGetParams {
-    #[serde(default)]
-    pub container: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config_path: Option<String>,
-}
-
-/// Sanitized tool manager mirror, proxy, and mise configuration (never exposes raw secrets).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsConfigResult {
-    pub container: String,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config_path: Option<String>,
-    #[serde(default)]
-    pub config_paths: Vec<String>,
-    pub mirror_preset: ToolMirrorPreset,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub apt_mirror_url: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub node_mirror_url: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pypi_index_url: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub npm_registry_url: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rustup_dist_server: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub goproxy: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub http_proxy: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub https_proxy: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_proxy: Option<String>,
-    #[serde(default)]
-    pub url_replacements: BTreeMap<String, String>,
-    pub jobs: u32,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub minimum_release_age: Option<String>,
-    pub has_github_token: bool,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub github_token_masked: Option<String>,
-    pub mise_config_toml: String,
-}
-
-/// Parameters for tools.configSet.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsConfigSetParams {
-    #[serde(default)]
-    pub container: Option<String>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config_path: Option<String>,
-    #[serde(default)]
-    pub mirror_preset: Option<ToolMirrorPreset>,
-    #[serde(default)]
-    pub apt_mirror_url: Option<String>,
-    #[serde(default)]
-    pub node_mirror_url: Option<String>,
-    #[serde(default)]
-    pub pypi_index_url: Option<String>,
-    #[serde(default)]
-    pub npm_registry_url: Option<String>,
-    #[serde(default)]
-    pub rustup_dist_server: Option<String>,
-    #[serde(default)]
-    pub goproxy: Option<String>,
-    #[serde(default)]
-    pub http_proxy: Option<String>,
-    #[serde(default)]
-    pub https_proxy: Option<String>,
-    #[serde(default)]
-    pub no_proxy: Option<String>,
-    #[serde(default)]
-    pub url_replacements: Option<BTreeMap<String, String>>,
-    #[serde(default)]
-    pub jobs: Option<u32>,
-    #[serde(default)]
-    pub minimum_release_age: Option<String>,
-    #[serde(default)]
-    pub github_token: Option<String>,
-    #[serde(default)]
-    pub mise_config_toml: Option<String>,
-}
-
-/// Parameters for tools.install.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsInstallParams {
-    #[serde(default)]
-    pub container: Option<String>,
-    pub manager: ToolManagerKind,
-    pub packages: Vec<String>,
-    #[serde(default)]
-    pub pin: bool,
-}
-
 /// Parameters for tools.uninstall.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1445,65 +1310,6 @@ pub struct ToolsUpgradeParams {
     pub packages: Vec<String>,
     #[serde(default)]
     pub bump: bool,
-}
-
-/// Parameters for tools.doctor.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsDoctorParams {
-    #[serde(default)]
-    pub container: Option<String>,
-}
-
-/// Single structured health diagnostic check for container layout or tool manager.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolDiagnosticItem {
-    pub id: String,
-    pub category: String,
-    pub status: ToolDiagnosticStatus,
-    pub summary: String,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remediation: Option<String>,
-}
-
-/// Result returned by tools.doctor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsDoctorResult {
-    pub container: String,
-    pub ok: bool,
-    pub items: Vec<ToolDiagnosticItem>,
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mise_doctor_json: Option<String>,
-}
-
-/// Parameters for tools.cacheClean.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsCacheCleanParams {
-    #[serde(default)]
-    pub container: Option<String>,
-    #[serde(default = "default_tools_cache_clean_params_clean_mise")]
-    pub clean_mise: bool,
-    #[serde(default = "default_tools_cache_clean_params_clean_uv")]
-    pub clean_uv: bool,
-    #[serde(default = "default_tools_cache_clean_params_clean_apt")]
-    pub clean_apt: bool,
-    #[serde(default)]
-    pub prune_unused: bool,
-}
-
-/// Result returned by tools.cacheClean.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolsCacheCleanResult {
-    pub container: String,
-    pub before_bytes: u64,
-    pub after_bytes: u64,
-    pub freed_bytes: u64,
 }
 
 /// Parameters for tools.versions querying remote/installable versions.
@@ -1717,17 +1523,5 @@ fn default_installed_tool_item_active() -> bool {
 }
 
 fn default_installed_tool_item_installed() -> bool {
-    true
-}
-
-fn default_tools_cache_clean_params_clean_mise() -> bool {
-    true
-}
-
-fn default_tools_cache_clean_params_clean_uv() -> bool {
-    true
-}
-
-fn default_tools_cache_clean_params_clean_apt() -> bool {
     true
 }

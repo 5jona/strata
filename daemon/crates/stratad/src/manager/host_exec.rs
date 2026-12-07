@@ -233,6 +233,7 @@ fn chown_path(path: &Path, uid: u32, gid: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
     use std::os::fd::{FromRawFd, RawFd};
 
     #[test]
@@ -262,7 +263,6 @@ mod tests {
         drop(err_w);
 
         let mut resp = String::new();
-        use std::io::Read;
         std::io::BufReader::new(&sock_b)
             .read_to_string(&mut resp)
             .expect("read resp");

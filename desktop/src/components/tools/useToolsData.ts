@@ -128,16 +128,6 @@ export function useToolsData(
     setDrawerOpen(true);
   };
 
-  const installTools = (manager: ToolManagerKind, packages: string[], pin: boolean) =>
-    void startTask(`安装 ${packages.join(', ')}`, (t) =>
-      t.invoke(STRATA_METHODS.TOOLS_INSTALL, {
-        container: selectedContainer,
-        manager,
-        packages,
-        pin,
-      }),
-    );
-
   const switchToolVersion = (
     manager: ToolManagerKind,
     name: string,
@@ -213,7 +203,6 @@ export function useToolsData(
     setDrawerOpen,
     loadOverview,
     checkForUpdates,
-    installTools,
     switchToolVersion,
     uninstallToolVersion,
     upgradeAllTools,

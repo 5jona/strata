@@ -103,7 +103,7 @@ pub(crate) async fn serve_cdp_proxy(port: u16, socket_name: String) -> Result<()
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| format!("bind 127.0.0.1:{port} failed: {e}"))?;
-    let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+    let actual_port = listener.local_addr().map_or(port, |a| a.port());
 
     loop {
         tokio::select! {

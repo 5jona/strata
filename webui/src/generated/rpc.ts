@@ -68,14 +68,6 @@ import type {
   TaskRunParams,
   TaskRunResult,
   TaskSummary,
-  ToolsCacheCleanParams,
-  ToolsCacheCleanResult,
-  ToolsConfigGetParams,
-  ToolsConfigResult,
-  ToolsConfigSetParams,
-  ToolsDoctorParams,
-  ToolsDoctorResult,
-  ToolsInstallParams,
   ToolsListParams,
   ToolsListResult,
   ToolsStateChangedPayload,
@@ -144,15 +136,10 @@ export const STRATA_METHODS = {
   EVENTS_SUBSCRIBE: 'events.subscribe',
   TOOLS_STATUS: 'tools.status',
   TOOLS_LIST: 'tools.list',
-  TOOLS_CONFIG_GET: 'tools.configGet',
-  TOOLS_CONFIG_SET: 'tools.configSet',
-  TOOLS_INSTALL: 'tools.install',
   TOOLS_UNINSTALL: 'tools.uninstall',
   TOOLS_UPGRADE: 'tools.upgrade',
   TOOLS_VERSIONS: 'tools.versions',
   TOOLS_USE: 'tools.use',
-  TOOLS_DOCTOR: 'tools.doctor',
-  TOOLS_CACHE_CLEAN: 'tools.cacheClean',
 } as const;
 
 /** Typed RPC method parameter and result map. */
@@ -361,18 +348,6 @@ export interface StrataRpcMethodMap {
     params: ToolsListParams;
     result: ToolsListResult;
   };
-  'tools.configGet': {
-    params: ToolsConfigGetParams;
-    result: ToolsConfigResult;
-  };
-  'tools.configSet': {
-    params: ToolsConfigSetParams;
-    result: ToolsConfigResult;
-  };
-  'tools.install': {
-    params: ToolsInstallParams;
-    result: TaskRunResult;
-  };
   'tools.uninstall': {
     params: ToolsUninstallParams;
     result: TaskRunResult;
@@ -388,14 +363,6 @@ export interface StrataRpcMethodMap {
   'tools.use': {
     params: ToolsUseParams;
     result: TaskRunResult;
-  };
-  'tools.doctor': {
-    params: ToolsDoctorParams;
-    result: ToolsDoctorResult;
-  };
-  'tools.cacheClean': {
-    params: ToolsCacheCleanParams;
-    result: ToolsCacheCleanResult;
   };
 }
 

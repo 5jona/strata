@@ -1,15 +1,9 @@
-//! Hybrid container toolchain manager (`mise`, `uv`, system package managers, core bridges, layout doctor).
+//! Passive container toolchain discovery (`mise`, `uv`, system package managers) and maintenance.
 
-mod action_cmds;
 mod action_cmds_mut;
 mod actions;
-mod cache;
 mod classify;
-mod config;
-mod config_patch;
-mod config_presets;
 mod discovery;
-mod doctor;
 mod exec;
 mod list;
 mod list_sys;
@@ -24,19 +18,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use strata_protocol::EventEnvelope;
 use strata_protocol::rpc::{
-    TaskRunResult, ToolsCacheCleanParams, ToolsCacheCleanResult, ToolsConfigGetParams,
-    ToolsConfigResult, ToolsConfigSetParams, ToolsDoctorParams, ToolsDoctorResult,
-    ToolsInstallParams, ToolsListParams, ToolsListResult, ToolsStateChangedPayload,
-    ToolsStatusParams, ToolsStatusResult, ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams,
-    ToolsVersionsParams, ToolsVersionsResult, events,
+    TaskRunResult, ToolsListParams, ToolsListResult, ToolsStatusParams, ToolsStatusResult,
+    ToolsUninstallParams, ToolsUpgradeParams, ToolsUseParams, ToolsVersionsParams,
+    ToolsVersionsResult,
 };
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::error::{DaemonError, DaemonResult};
 use crate::manager::ContainerManager;
-use crate::sideveil_seam::{EventHub, PluginEventSink};
+use crate::sideveil_seam::EventHub;
 use crate::task_runner::TaskRunner;
 
 /// Coordinates read-only tool diagnostics and streaming toolchain mutations per container.
@@ -88,31 +79,6 @@ impl ToolsManager {
         versions::use_version(self, params).await
     }
 
-    pub(crate) async fn config_get(
-        &self,
-        params: ToolsConfigGetParams,
-    ) -> DaemonResult<ToolsConfigResult> {
-        config::get_config(self, params).await
-    }
-
-    pub(crate) async fn config_set(
-        &self,
-        params: ToolsConfigSetParams,
-    ) -> DaemonResult<ToolsConfigResult> {
-        let (container, entry, _) = self
-            .manager
-            .resolve_container(params.container.as_deref())
-            .await?;
-        let _guard = self.try_acquire_write_lock(&container).await?;
-        let res = config::set_config(self, &container, &entry, params).await?;
-        self.emit_state_changed(container, "config_updated", None);
-        Ok(res)
-    }
-
-    pub(crate) async fn install(&self, params: ToolsInstallParams) -> DaemonResult<TaskRunResult> {
-        actions::install(self, params).await
-    }
-
     pub(crate) async fn uninstall(
         &self,
         params: ToolsUninstallParams,
@@ -122,20 +88,6 @@ impl ToolsManager {
 
     pub(crate) async fn upgrade(&self, params: ToolsUpgradeParams) -> DaemonResult<TaskRunResult> {
         actions::upgrade(self, params).await
-    }
-
-    pub(crate) async fn doctor(
-        &self,
-        params: ToolsDoctorParams,
-    ) -> DaemonResult<ToolsDoctorResult> {
-        doctor::query_doctor(self, params).await
-    }
-
-    pub(crate) async fn cache_clean(
-        &self,
-        params: ToolsCacheCleanParams,
-    ) -> DaemonResult<ToolsCacheCleanResult> {
-        cache::clean_cache(self, params).await
     }
 
     pub(super) async fn try_acquire_write_lock(
@@ -154,21 +106,5 @@ impl ToolsManager {
                 "another tools operation is already running for container '{container_id}'"
             ))
         })
-    }
-
-    pub(super) fn emit_state_changed(
-        &self,
-        container: String,
-        reason: &str,
-        task_id: Option<String>,
-    ) {
-        let payload = serde_json::to_value(ToolsStateChangedPayload {
-            container,
-            reason: reason.to_owned(),
-            task_id,
-        })
-        .ok();
-        self.event_hub
-            .emit(EventEnvelope::new(events::TOOLS_STATE_CHANGED, payload));
     }
 }

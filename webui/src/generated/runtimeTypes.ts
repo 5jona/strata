@@ -91,16 +91,6 @@ export type ToolUseScope = 'global' | 'home';
 
 export const TOOL_USE_SCOPE_VALUES = ['global', 'home'] as const;
 
-/** Mirror configuration preset for mise, apt, uv, npm, and cargo. */
-export type ToolMirrorPreset = 'tuna' | 'official' | 'custom';
-
-export const TOOL_MIRROR_PRESET_VALUES = ['tuna', 'official', 'custom'] as const;
-
-/** Health check severity for container layout and tool diagnostics. */
-export type ToolDiagnosticStatus = 'ok' | 'warn' | 'error';
-
-export const TOOL_DIAGNOSTIC_STATUS_VALUES = ['ok', 'warn', 'error'] as const;
-
 /** Parameters for container.setDefault. */
 export interface ContainerSetDefaultParams {
   id: string;
@@ -610,8 +600,6 @@ export interface ToolsStatusResult {
   strataDebug: ToolManagerHealth;
   installedToolCount: number;
   outdatedToolCount?: number;
-  mirrorPreset: ToolMirrorPreset;
-  hasGithubToken: boolean;
   cacheBytes: number;
   installsBytes: number;
 }
@@ -651,64 +639,6 @@ export interface ToolsListResult {
   outdatedWarning?: string;
 }
 
-/** Parameters for tools.configGet. */
-export interface ToolsConfigGetParams {
-  container?: string;
-  configPath?: string;
-}
-
-/** Sanitized tool manager mirror, proxy, and mise configuration (never exposes raw secrets). */
-export interface ToolsConfigResult {
-  container: string;
-  configPath?: string;
-  configPaths: string[];
-  mirrorPreset: ToolMirrorPreset;
-  aptMirrorUrl?: string;
-  nodeMirrorUrl?: string;
-  pypiIndexUrl?: string;
-  npmRegistryUrl?: string;
-  rustupDistServer?: string;
-  goproxy?: string;
-  httpProxy?: string;
-  httpsProxy?: string;
-  noProxy?: string;
-  urlReplacements: Record<string, string>;
-  jobs: number;
-  minimumReleaseAge?: string;
-  hasGithubToken: boolean;
-  githubTokenMasked?: string;
-  miseConfigToml: string;
-}
-
-/** Parameters for tools.configSet. */
-export interface ToolsConfigSetParams {
-  container?: string;
-  configPath?: string;
-  mirrorPreset?: ToolMirrorPreset;
-  aptMirrorUrl?: string;
-  nodeMirrorUrl?: string;
-  pypiIndexUrl?: string;
-  npmRegistryUrl?: string;
-  rustupDistServer?: string;
-  goproxy?: string;
-  httpProxy?: string;
-  httpsProxy?: string;
-  noProxy?: string;
-  urlReplacements?: Record<string, string>;
-  jobs?: number;
-  minimumReleaseAge?: string;
-  githubToken?: string;
-  miseConfigToml?: string;
-}
-
-/** Parameters for tools.install. */
-export interface ToolsInstallParams {
-  container?: string;
-  manager: ToolManagerKind;
-  packages: string[];
-  pin: boolean;
-}
-
 /** Parameters for tools.uninstall. */
 export interface ToolsUninstallParams {
   container?: string;
@@ -722,45 +652,6 @@ export interface ToolsUpgradeParams {
   manager?: ToolManagerKind;
   packages: string[];
   bump: boolean;
-}
-
-/** Parameters for tools.doctor. */
-export interface ToolsDoctorParams {
-  container?: string;
-}
-
-/** Single structured health diagnostic check for container layout or tool manager. */
-export interface ToolDiagnosticItem {
-  id: string;
-  category: string;
-  status: ToolDiagnosticStatus;
-  summary: string;
-  remediation?: string;
-}
-
-/** Result returned by tools.doctor. */
-export interface ToolsDoctorResult {
-  container: string;
-  ok: boolean;
-  items: ToolDiagnosticItem[];
-  miseDoctorJson?: string;
-}
-
-/** Parameters for tools.cacheClean. */
-export interface ToolsCacheCleanParams {
-  container?: string;
-  cleanMise: boolean;
-  cleanUv: boolean;
-  cleanApt: boolean;
-  pruneUnused: boolean;
-}
-
-/** Result returned by tools.cacheClean. */
-export interface ToolsCacheCleanResult {
-  container: string;
-  beforeBytes: number;
-  afterBytes: number;
-  freedBytes: number;
 }
 
 /** Parameters for tools.versions querying remote/installable versions. */

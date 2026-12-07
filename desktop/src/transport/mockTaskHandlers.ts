@@ -1,11 +1,7 @@
 import type {
-  InstalledToolItem,
   TaskOutputPayload,
   TaskRunResult,
   TaskSummary,
-  ToolGroupKind,
-  ToolManagerKind,
-  ToolsInstallParams,
   ToolsUseParams,
   ToolsVersionsParams,
   ToolVersionOption,
@@ -164,44 +160,6 @@ export function applyMockToolUse(
       broken: false,
       installPath: `/root/.local/share/mise/installs/${params.name}/${params.version}`,
     });
-  }
-}
-
-export function applyMockToolInstall(rec: MockContainerRecord, params: ToolsInstallParams) {
-  const targets: Array<[ToolManagerKind, string]> = params.packages.map((s) => [params.manager, s]);
-  for (const [mgr, spec] of targets) {
-    const [name, ver] = splitMockToolSpec(spec);
-    const resolvedVer = ver && ver !== 'latest' && ver !== 'lts' ? ver : '1.0.0';
-    if (
-      !name ||
-      rec.tools.items.some((i) => i.name === name && i.manager === mgr && i.version === resolvedVer)
-    ) {
-      continue;
-    }
-    const group: ToolGroupKind = mgr === 'uv' ? 'python-uv' : 'cli-dev';
-    if (params.pin) {
-      for (const existing of rec.tools.items) {
-        if (existing.manager === mgr && existing.name === name) existing.active = false;
-      }
-    }
-    rec.tools.items.push({
-      id: `${mgr}:${name}@${resolvedVer}`,
-      name,
-      manager: mgr,
-      group,
-      version: resolvedVer,
-      requestedVersion: params.pin ? (ver ?? 'latest') : undefined,
-      outdated: false,
-      source: mgr === 'apt' ? 'system' : 'user-installed',
-      sourcePath: params.pin ? rec.tools.config.configPath : undefined,
-      active: params.pin,
-      installed: true,
-      broken: false,
-      installPath:
-        mgr === 'mise'
-          ? `/root/.local/share/mise/installs/${name}/${resolvedVer}`
-          : `/usr/bin/${name}`,
-    } as InstalledToolItem);
   }
 }
 
