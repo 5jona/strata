@@ -33,8 +33,9 @@ Options:
   --no-install           Sync and build only; skip installer/binary copy and launch.
   --no-launch            Skip launching strata-desktop.exe after install.
   --skip-pnpm-install    Skip pnpm install (use when pnpm-lock.yaml is unchanged).
-  --build-mode <mode>    Build mode: nsis (default, Tauri NSIS bundle) or exe
-                         (Vite build + cargo build --release -p strata-desktop).
+  --build-mode <mode>    Build mode: nsis (default, Tauri NSIS bundle), exe
+                         (Vite build + cargo build --release -p strata-desktop),
+                         or check (cargo fmt/clippy/test without killing running app).
   -h, --help             Show this help message and exit.
 
 Example:
@@ -96,8 +97,8 @@ done
 
 [ -n "${WIN_DIR_RAW}" ] || fail "Target directory required: pass --win-dir <path> or set STRATA_WIN_DESKTOP_DIR"
 case "${BUILD_MODE}" in
-    nsis|exe) ;;
-    *) fail "Invalid --build-mode '${BUILD_MODE}' (expected 'nsis' or 'exe')" ;;
+    nsis|exe|check) ;;
+    *) fail "Invalid --build-mode '${BUILD_MODE}' (expected 'nsis', 'exe', or 'check')" ;;
 esac
 
 [ -d "${DESKTOP_SRC}" ] || fail "Missing desktop source directory: ${DESKTOP_SRC}"
@@ -142,7 +143,7 @@ command -v powershell.exe >/dev/null 2>&1 || fail "powershell.exe is required on
 WIN_DIR_WIN="$(wslpath -w "${WIN_DIR_WSL}")"
 [ -n "${WIN_DIR_WIN}" ] || fail "Failed to resolve Windows path for ${WIN_DIR_WSL}"
 
-if command -v taskkill.exe >/dev/null 2>&1; then
+if [ "${BUILD_MODE}" != "check" ] && command -v taskkill.exe >/dev/null 2>&1; then
     echo "[*] Ensuring no running strata-desktop.exe locks Windows build artifacts..."
     taskkill.exe /F /IM strata-desktop.exe >/dev/null 2>&1 < /dev/null || true
 fi
@@ -201,6 +202,13 @@ $shimDir = $null
 $origPath = $env:PATH
 
 try {
+    if ($buildMode -eq 'check') {
+        Invoke-Checked -Command 'cargo' -Arguments @('fmt', '--check')
+        Invoke-Checked -Command 'cargo' -Arguments @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
+        Invoke-Checked -Command 'cargo' -Arguments @('test', '--workspace')
+        return
+    }
+
     $nodeReady = $false
     if (Get-Command node -ErrorAction SilentlyContinue) {
         $prevPref = $ErrorActionPreference

@@ -99,14 +99,55 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
 
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check desktop-impacting paths
+        id: filter
+        run: |
+          set -euo pipefail
+          changed=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.sha }}" 2>/dev/null || true)"
+          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "${{ github.event.before }}...${{ github.sha }}" 2>/dev/null || true)"
+          fi
+          if [ -z "${changed}" ] || printf '%s\n' "${changed}" | grep -qE '^(desktop/|contracts/|webui/src/generated/|mise\.toml|scripts/(desktop-check|sync-windows-desktop)\.sh|\.github/workflows/ci\.yml)'; then
+            echo "desktop=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "desktop=false" >> "${GITHUB_OUTPUT}"
+          fi
+
   desktop:
-    name: Desktop (Frontend & Tauri Rust)
-    runs-on: ubuntu-22.04
+    name: Desktop (${{ matrix.label }})
+    needs: [changes]
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            label: linux-x86_64
+          - os: windows-latest
+            label: windows-x86_64
+          - os: macos-latest
+            label: macos-arm64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Tauri Linux system dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \

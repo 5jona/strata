@@ -23,6 +23,10 @@
 __pycache__/
 *.pyc
 
+# Local machine environment overrides (e.g. STRATA_WIN_DESKTOP_DIR in WSL)
+/mise.local.toml
+/.mise.local.toml
+
 # Editor and OS files
 *.tmp
 *.swp

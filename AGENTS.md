@@ -22,7 +22,8 @@ For the codebase navigation map, runtime flows, lock hierarchy, and protocol bou
 - **Commit Messages**: Conventional Commits (`<type>(<scope>): <imperative summary>`, `<= 72` chars); add 2–5 concise bullets for multi-file or architectural commits. Format as a single message via heredoc or `git commit -F -` with one blank line after the subject and single-line `- ` bullets without blank lines between bullets or multiple `-m` flags.
 
 ## Build & Verification Commands
-- Full quality gate: `mise run check` (`version:check`, `contracts:check`, `rust:check`, `webui:check`, `desktop:check`) with zero warnings or errors.
+- Full quality gate: `mise run check` (`version:check`, `contracts:check`, `scripts:check`, `rust:check`, `build:debug-agent`, `webui:check`, `desktop:check`) with zero warnings or errors.
+- Environment-aware Desktop check & deploy: `mise run desktop:check` and `mise run desktop:deploy` (on WSL, configure `STRATA_WIN_DESKTOP_DIR` in gitignored `mise.local.toml` to auto-route via Windows `cargo` without killing running `strata-desktop.exe` during checks).
 - Individual cross-builds: `mise run build:daemon`, `mise run build:debug-agent`, `mise run build:mcp`.
 - KernelSU module archive: `mise run build` or `bash scripts/build.sh` (outputs `out/strata.zip`).
 - Device hot-reload: `mise run reload` or `bash scripts/reload.sh`.
